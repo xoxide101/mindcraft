@@ -566,6 +566,12 @@
       fit, select,
       focus: focusOn, focusTree, focusMenu, unfocus, focused: () => focusB && focusB.bid,
       unfold(key) { opened.add(key); shut.delete(key); saveOpen(); },
+      // from another view (the Library): open the way down to one branch, light it, fly to it
+      reveal(bid) {
+        const St = window.MCStore; let b = St && St.branches.get(bid), g = 0;
+        while (b && b.parent !== 'root' && g++ < 60) { const up = St.placesOf(b.parent)[0]; if (!up) break; opened.add(up.id); shut.delete(up.id); b = up; }
+        saveOpen(); render(false); const n = byKey.get(bid); if (n) { select(n.key); flyToNode(n, Math.max(0.9, camera.k)); }
+      },
     };
   }
   window.MCGrove = { mount: (wrap, ctx) => Grove(wrap, ctx) };

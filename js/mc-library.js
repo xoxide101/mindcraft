@@ -64,7 +64,8 @@
     document.addEventListener('keydown', (e) => {
       if (!el.isConnected || !el.offsetParent || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.target.closest && e.target.closest('input,select,textarea,[contenteditable="true"],.mc-peek,dialog')) return;
-      if (reader && e.key === 'Escape') { closeReader(); e.preventDefault(); return; }
+      if (reader && e.key === 'Escape') { if (host.classList.contains('zoomed')) zoom(false); else closeReader(); e.preventDefault(); return; }
+      if (reader && (e.key === 'z' || e.key === 'Z')) { zoom(); e.preventDefault(); return; }
       if (reader && (e.key === 'PageDown' || (e.key === 'ArrowRight' && !O.room))) { flip(1); e.preventDefault(); return; }
       if (reader && (e.key === 'PageUp' || (e.key === 'ArrowLeft' && !O.room))) { flip(-1); e.preventDefault(); return; }
       if (O.room && e.key === 'ArrowLeft') { turn(-1); e.preventDefault(); } else if (O.room && e.key === 'ArrowRight') { turn(1); e.preventDefault(); }
@@ -105,7 +106,7 @@
     for (const x of host.querySelectorAll(`.mcl-hall [data-b="${bid}"]`)) x.classList.add('open');
     drawReader(true);
   }
-  function closeReader() { reader = null; for (const x of host.querySelectorAll('.mcl-hall .open')) x.classList.remove('open'); drawReader(); host.querySelector('.mcl-hall').focus({ preventScroll: true }); }
+  function closeReader() { reader = null; host.classList.remove('zoomed'); for (const x of host.querySelectorAll('.mcl-hall .open')) x.classList.remove('open'); drawReader(); host.querySelector('.mcl-hall').focus({ preventScroll: true }); }
   // the sections beside the one shown: flip through them with ‹ ›
   function siblings() { const t = reader.trail; if (t.length < 2) return kids(S().branches.get(reader.bid).note); return kids(S().branches.get(t[t.length - 2]).note); }
   function flip(d) {
@@ -127,20 +128,77 @@
     const tabs = binder ? kids(levelOf.note) : [];
     const subs = kids(an.id);
     const body = (an.html || '').trim() || '<p class="empty">An empty page.</p>';
-    r.innerHTML = `<div class="rbar"><span class="kind">${binder ? '🗂 Binder' : '📖 Book'}</span><nav class="crumbs">${crumbs}</nav>
+    const depth = reader.trail.length - 1, lvl = !binder ? '📖 Book' : depth === 0 ? '🗂 Binder' : subs.length ? (depth === 1 ? '📑 Section' : '📑 Section in a section') : '📄 Page';
+    const zoomed = host.classList.contains('zoomed');
+    // where it grows: the same note in the forest, from the trunk out to this leaf
+    const path = S().pathOf(at); const th = caseHue(path[0] && path[0].id);
+    const grows = `<div class="grows" style="--g:${th}" title="The same note in the forest: from its tree out to this leaf"><span class="g-ico">🌳</span>${path.map((p, i) => `<span class="g-node${i === path.length - 1 ? ' leaf' : ''}">${esc(p.title || 'Untitled')}</span>`).join('<i class="g-twig"></i>')}<button data-r="tree" title="Show it in the Tree view, lit up where it grows">See it in the tree</button></div>`;
+    const rel = related(an.id);
+    const touches = rel.length ? `<div class="touches"><h4>Touches ${rel.length} other note${rel.length === 1 ? '' : 's'} <small>(the lines you see in the forest and graph)</small></h4>${rel.map((x) => { const p = S().placesOf(x.to)[0]; const tp = p ? S().pathOf(p)[0] : null; return `<a class="tch" data-go="${x.to}" style="--g:${caseHue(tp && tp.id)}" title="${esc(x.how)} · in ${esc(tp ? tp.title : '?')}: open it in its own binder"><b>${esc(M().titleOf(x.to))}</b><small>${esc(tp && tp.id !== x.to ? tp.title : '')}</small></a>`; }).join('')}</div>` : '';
+    const elsewhere = S().placesOf(an.id).filter((p) => p.id !== at.id);
+    const also = elsewhere.length ? `<div class="touches"><h4>Also filed in ${elsewhere.length} other place${elsewhere.length === 1 ? '' : 's'} <small>(where trees touch)</small></h4>${elsewhere.slice(0, 20).map((p) => { const pp = S().pathOf(p); return `<a class="tch" data-gob="${p.id}" style="--g:${caseHue(pp[0] && pp[0].id)}" title="Open it there"><b>${esc(pp.slice(-2, -1)[0]?.title || '')}</b><small>${esc(pp[0]?.title || '')}</small></a>`; }).join('')}</div>` : '';
+    // the specific bits on this page to zoom to: its headings, or what a code sheet defines
+    const tmp = document.createElement('div'); tmp.innerHTML = body;
+    const bits = [...tmp.querySelectorAll('h2,h3,h4')].map((h, i) => ({ k: 'h', i, t: h.textContent.trim() })).filter((x) => x.t && !/^(Plan|Text.*|What it defines.*|Styles it names.*|Headings)$/.test(x.t))
+      .concat(tmp.querySelector('pre') ? [...tmp.querySelectorAll('p code')].map((c) => ({ k: 'c', t: c.textContent.trim() })) : []).slice(0, 80);
+    r.innerHTML = `<div class="rbar"><span class="kind" title="How deep you are: binder › section › page › the detail">${lvl}</span><nav class="crumbs">${crumbs}</nav>
+        <button data-r="zoom" class="${zoomed ? 'on' : ''}" title="${zoomed ? 'Zoom out: the shelves again (Esc or Z)' : 'Zoom in: the page fills the screen (Z)'}">${zoomed ? '🔍 Zoom out' : '🔍 Zoom in'}</button>
         <button data-r="prev" title="The section before (PageUp)">‹</button><button data-r="next" title="The next section (PageDown)">›</button>
         <button data-r="peek" title="Read it in a small window">👁 Peek</button><button data-r="open" title="Open it as a page to write in">📄 Open</button><button data-r="close" title="Close the binder (Esc)">×</button></div>
       <div class="rbody${binder ? ' binder' : ' book'}" style="--h:${hue}">
         ${binder ? `<div class="rings"><i></i><i></i><i></i></div>` : ''}
-        <article class="sheet"><h2>${esc(M().iconOf(an.id))} ${esc(an.title || 'Untitled')}</h2>
+        <article class="sheet">${grows}<h2>${esc(M().iconOf(an.id))} ${esc(an.title || 'Untitled')}</h2>
           ${reader.at === reader.bid && binder ? `<div class="toc"><h4>In this binder</h4><ol>${kids(an.id).map((k) => `<li><a data-sec="${k.id}">${esc(M().titleOf(k.note))}</a>${kids(k.note).length ? ` <small>${kids(k.note).length} inside</small>` : ''}</li>`).join('')}</ol></div>` : ''}
+          ${bits.length > 1 ? `<nav class="onpage"><b title="Click one to zoom straight to it">On this page</b>${bits.map((x) => `<a data-bit="${x.k}" data-i="${x.k === 'h' ? x.i : esc(x.t)}">${x.k === 'c' ? `<code>${esc(x.t)}</code>` : esc(x.t)}</a>`).join('')}</nav>` : ''}
+          ${subs.length && reader.at !== reader.bid ? `<div class="pages"><h4>${subs.length} page${subs.length === 1 ? '' : 's'} in “${esc(an.title)}”</h4><div class="cards">${subs.slice(0, 120).map((k) => { const kn = note(k.note) || {}; const tx = (kn.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 110); const n2 = kids(k.note).length; return `<a class="pcard" data-sec="${k.id}" title="Open “${esc(M().titleOf(k.note))}”"><b>${esc(M().iconOf(k.note))} ${esc(M().titleOf(k.note))}</b><span>${esc(tx) || '<i>empty</i>'}</span>${n2 ? `<small>${n2} inside</small>` : ''}</a>`; }).join('')}</div></div>` : ''}
           <div class="content">${body}</div>
-          ${subs.length && reader.at !== reader.bid ? `<div class="toc"><h4>Sections inside “${esc(an.title)}”</h4><ol>${subs.map((k) => `<li><a data-sec="${k.id}">${esc(M().titleOf(k.note))}</a></li>`).join('')}</ol></div>` : ''}
+          ${also}${touches}
         </article>
         ${binder ? `<div class="tabs">${tabs.slice(0, 60).map((k, i) => `<button data-sec="${k.id}" class="${reader.trail.includes(k.id) ? 'on' : ''}" style="--t:${(hue + i * 37) % 360}" title="${esc(M().titleOf(k.note))}">${esc(M().titleOf(k.note))}</button>`).join('')}${tabs.length > 60 ? `<span class="more">+${tabs.length - 60}</span>` : ''}</div>` : ''}
       </div>`;
     r.hidden = false; if (anim) { r.classList.remove('opening'); void r.offsetWidth; r.classList.add('opening'); }
     const sh = r.querySelector('.sheet'); if (sh) sh.scrollTop = 0;
+  }
+  // ---------------------------------------------------------------- the forest and the books are the same notes: go back and forth
+  // a bookcase's colour, the same one its shelf uses, so a note from another tree shows where it lives
+  const caseHue = (topId) => { const i = (M().tops ? M().tops() : []).indexOf(topId); return i < 0 ? 30 : (i * 137.5 + 20) % 360; };
+  // open the reader at any note: its binder is the branch just under the bookcase, the trail is the way down to it
+  function openAt(bid) {
+    let b = S().branches.get(bid); if (!b) return false;
+    const chain = [b]; let g = 0;
+    while (b.parent !== 'root' && g++ < 60) { const up = S().placesOf(b.parent)[0]; if (!up) break; chain.unshift(up); b = up; }
+    if (chain.length < 2) { M().toast && M().toast('That is a whole bookcase: pick a binder on it.'); return false; }
+    const trail = chain.slice(1).map((x) => x.id);
+    openReader(trail[0]); reader.trail = trail; reader.at = trail[trail.length - 1]; drawReader();
+    const sp = host.querySelector(`.mcl-hall [data-b="${trail[0]}"]`); if (sp) sp.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    return true;
+  }
+  // what this note touches: connections both ways, links in its words, and the other places it also sits
+  function related(id) {
+    const out = new Map(); const add = (to, how) => { if (to === id || !note(to) || note(to).trashed) return; if (!out.has(to)) out.set(to, new Set()); out.get(to).add(how); };
+    const n = note(id);
+    for (const r of n.relations || []) if (r.name === 'link') add(r.to, r.value || 'connected');
+    for (const to of M().linksOf ? M().linksOf(id) : []) add(to, 'named in it');
+    for (const m of S().notes.values()) if (!m.trashed && (m.relations || []).some((r) => r.name === 'link' && r.to === id)) add(m.id, 'points here');
+    return [...out].slice(0, 40).map(([to, how]) => ({ to, how: [...how].join(', ') }));
+  }
+  function zoom(on) { if (!reader) return; host.classList.toggle('zoomed', on); drawReader(); }
+  // zoom to one detail: a heading, or where a code sheet defines a name (that line lights up)
+  function toBit(k, i) {
+    const sh = host.querySelector('.mcl-reader .sheet'); if (!sh) return; let el = null;
+    if (k === 'h') el = sh.querySelectorAll('.content h2, .content h3, .content h4')[+i];
+    else {
+      const pre = sh.querySelector('.content pre'); if (!pre) return;
+      if (!pre.dataset.lines) { const lines = pre.textContent.split('\n'); pre.innerHTML = lines.map((l) => `<span class="ln">${esc(l)}\n</span>`).join(''); pre.dataset.lines = '1'; }
+      const nm = i.replace(/^window\./, ''), q = nm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(i.startsWith('window.') ? 'window\\.' + q + '\\s*='
+        : /^[.#]/.test(nm) ? '(^|[\\s,}])' + q + '([\\s,:{.]|$)'
+        : '(function\\s+' + q + '\\b|\\b' + q + '\\s*=)');
+      el = [...pre.querySelectorAll('.ln')].find((x) => re.test(x.textContent));
+    }
+    for (const x of sh.querySelectorAll('.hit')) x.classList.remove('hit');
+    if (!el) return M().toast && M().toast('Not found in the part of the file that was kept.');
+    el.classList.add('hit'); el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
   function goSection(bid) {   // a tab or a contents line: into it (as a deeper level when it is below what is shown)
     const t = reader.trail; const b = S().branches.get(bid); if (!b) return;
@@ -154,13 +212,17 @@
     const tn = e.target.closest('[data-turn]'); if (tn) { if (!O.room) { O.room = true; save(); draw(); } turn(+tn.dataset.turn); return; }
     const nl = e.target.closest('.mcl-reader a[href^="#n="]'); if (nl) { e.preventDefault(); if (window.MCPeek) MCPeek.show(nl.getAttribute('href').slice(3)); return; }
     const rb = e.target.closest('[data-r]'); if (rb) { const k = rb.dataset.r; const at = reader && S().branches.get(reader.at);
-      if (k === 'close') closeReader(); if (k === 'prev') flip(-1); if (k === 'next') flip(1);
+      if (k === 'close') closeReader(); if (k === 'zoom') zoom();
+      if (k === 'tree' && at) { M().openBranch(at.id); M().view('tree'); setTimeout(() => { const g = M().grove && M().grove(); if (g && g.reveal) g.reveal(at.id); }, 120); } if (k === 'prev') flip(-1); if (k === 'next') flip(1);
       if (k === 'peek' && at && window.MCPeek) MCPeek.show(at.note); if (k === 'open' && at) { M().openBranch(at.id); M().view('page'); } return; }
     const tr = e.target.closest('[data-trail]'); if (tr) { reader.trail = reader.trail.slice(0, +tr.dataset.trail + 1); reader.at = reader.trail[reader.trail.length - 1]; drawReader(); return; }
+    const go = e.target.closest('[data-go],[data-gob]'); if (go) { const bid = go.dataset.gob || (S().placesOf(go.dataset.go)[0] || {}).id; if (bid) openAt(bid); return; }
+    const bit = e.target.closest('[data-bit]'); if (bit) { toBit(bit.dataset.bit, bit.dataset.i); return; }
+    const cd = e.target.closest('.mcl-reader .content p code'); if (cd && host.querySelector('.mcl-reader .content pre')) { toBit('c', cd.textContent.trim()); return; }
     const sec = e.target.closest('[data-sec]'); if (sec) { goSection(sec.dataset.sec); return; }
     const f = e.target.closest('header[data-face]'); if (f && O.room) { faceCase(+f.dataset.face); return; }
     const it = e.target.closest('.mcl-hall [data-b]'); if (it) { if (reader && reader.bid === it.dataset.b) closeReader(); else openReader(it.dataset.b); }
   }
   function onDbl(e) { const r = e.target.closest('.mcl-hall [data-b]'); if (!r) return; M().openBranch(r.dataset.b); M().view('page'); }
-  window.MCLibrary = { mount, draw, isMounted: () => !!host, turn: (d) => turn(d), open: openReader, close: closeReader, state: () => ({ room: !!O.room, angle, reader: reader && { ...reader } }) };
+  window.MCLibrary = { mount, draw, isMounted: () => !!host, turn: (d) => turn(d), open: openReader, openAt, close: closeReader, state: () => ({ room: !!O.room, angle, reader: reader && { ...reader } }) };
 })();

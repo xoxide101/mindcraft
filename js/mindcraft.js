@@ -224,6 +224,7 @@
     const b = S.branches.get(bid), n = note(b.note); const places = S.placesOf(n.id).length;
     menuAtXY(x, y, [
       ['📄 Open', () => openBranch(bid)],
+      window.MCLibrary && b.parent !== 'root' ? ['📚 On the shelf', () => { window.MindCraft.view('library'); setTimeout(() => MCLibrary.openAt(bid), 60); }, 'The same note in the Library: its binder taken off the shelf, opened at this page'] : null,
       ['＋ New note inside', () => newNoteIn(n.id)],
       ['＋ New note below', () => { if (b.parent === 'root') return newNoteIn(n.id); const sibs = S.kidsOf(b.parent); const i = sibs.findIndex((s) => s.id === bid); const nn = S.newNote({ title: '' }); const nb = S.place(nn.id, b.parent, b.pos + 1); sibs.slice(i + 1).forEach((s) => (s.pos += 2)); S.saveTree(); openBranch(nb.id, { focusTitle: true }); }],
       null,

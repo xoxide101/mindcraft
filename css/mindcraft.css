@@ -713,3 +713,36 @@ html, body { overflow-x: hidden; }
 .mcl-reader .sheet pre { max-height: 60vh; overflow: auto; background: #faf8f2; border: 1px solid #e4dccb; border-radius: 4px; padding: 8px 10px; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre; tab-size: 2; }
 .mcl-reader .sheet code { font: 12px ui-monospace, Consolas, monospace; }
 .mcl-reader .sheet p code { background: #f1ece0; padding: 0 4px; border-radius: 3px; }
+/* the reader, deeper: page cards, zoom, the detail strip */
+.mc-library.zoomed .mcl-hall, .mc-library.zoomed .mcl-bar { display: none; }
+.mc-library.zoomed .mcl-reader { flex: 1 1 auto; }
+.mcl-reader .rbar button.on { background: #2b6cb0; color: #fff; border-color: #2b6cb0; }
+.mcl-reader .pages { margin: 10px 0 14px; }
+.mcl-reader .pages h4 { margin: 0 0 6px; font: 600 12px system-ui; color: #6b5a3e; text-transform: uppercase; letter-spacing: .04em; }
+.mcl-reader .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.mcl-reader .pcard { display: flex; flex-direction: column; gap: 3px; padding: 8px 9px 7px; min-height: 74px; background: #fff; border: 1px solid #e2d9c6; border-radius: 3px; box-shadow: 1px 2px 0 #e9e1cf, 2px 4px 0 #f3eddf; cursor: pointer; color: #2d2a24; text-decoration: none; transition: transform .12s, box-shadow .12s; }
+.mcl-reader .pcard:hover { transform: translateY(-2px); box-shadow: 1px 4px 8px rgba(80,60,20,.18); }
+.mcl-reader .pcard b { font: 600 12.5px system-ui; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcl-reader .pcard span { font: 11px/1.35 system-ui; color: #6f6758; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.mcl-reader .pcard small { margin-top: auto; font: 10.5px system-ui; color: #8a6d3b; }
+.mcl-reader .onpage { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin: 4px 0 12px; padding: 6px 8px; background: #f6f1e4; border-radius: 4px; font: 12px system-ui; }
+.mcl-reader .onpage b { color: #6b5a3e; margin-right: 4px; }
+.mcl-reader .onpage a { cursor: pointer; color: #2b5d9b; padding: 1px 5px; border-radius: 3px; }
+.mcl-reader .onpage a:hover { background: #e5dcc5; }
+.mcl-reader .content p code { cursor: pointer; }
+.mcl-reader .content .hit { background: #fff1a8; outline: 2px solid #f0c94a; border-radius: 2px; }
+.mcl-reader pre .ln.hit { display: inline-block; width: 100%; }
+/* the forest ⇄ the books: where a page grows, and the notes it touches */
+.mcl-reader .grows { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: -2px 0 10px; padding: 5px 8px; border-left: 3px solid hsl(var(--g), 45%, 40%); background: hsl(var(--g), 40%, 96%); border-radius: 0 4px 4px 0; font: 11.5px system-ui; color: #4b4436; }
+.mcl-reader .grows .g-ico { margin-right: 4px; }
+.mcl-reader .grows .g-node { padding: 1px 6px; border-radius: 9px; background: hsl(var(--g), 35%, 90%); }
+.mcl-reader .grows .g-node.leaf { background: hsl(var(--g), 50%, 40%); color: #fff; font-weight: 600; }
+.mcl-reader .grows .g-twig { width: 12px; height: 2px; background: hsl(var(--g), 35%, 60%); display: inline-block; }
+.mcl-reader .grows button { margin-left: auto; font: 11px system-ui; padding: 2px 8px; border: 1px solid hsl(var(--g), 35%, 70%); background: #fff; border-radius: 10px; cursor: pointer; }
+.mcl-reader .touches { margin: 14px 0 4px; }
+.mcl-reader .touches h4 { margin: 0 0 6px; font: 600 12px system-ui; color: #6b5a3e; }
+.mcl-reader .touches h4 small { font-weight: 400; color: #998a6c; }
+.mcl-reader .tch { display: inline-flex; flex-direction: column; margin: 0 6px 6px 0; padding: 4px 9px 4px 8px; border-left: 4px solid hsl(var(--g), 45%, 42%); background: #fff; border-radius: 0 4px 4px 0; box-shadow: 0 1px 2px rgba(0,0,0,.12); cursor: pointer; color: #2d2a24; text-decoration: none; max-width: 220px; }
+.mcl-reader .tch:hover { background: hsl(var(--g), 40%, 95%); }
+.mcl-reader .tch b { font: 600 12px system-ui; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcl-reader .tch small { font: 10.5px system-ui; color: #8b8170; }
