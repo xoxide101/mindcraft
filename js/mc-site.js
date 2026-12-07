@@ -13,10 +13,10 @@
   const PAGE = /\.(html?|php|md)$/i;
   function parse(html, path) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
+    const links = [...doc.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')).filter((h) => h && !/^(mailto:|tel:|javascript:|#)/i.test(h));   // (before <noscript> goes: its links are real too)
     for (const x of doc.querySelectorAll('script,style,noscript,template')) x.remove();
     const title = (doc.querySelector('title')?.textContent || doc.querySelector('h1')?.textContent || path.split('/').pop() || 'Page').trim().replace(/\s+/g, ' ').slice(0, 120);
     const heads = [...doc.querySelectorAll('h1,h2,h3')].map((h) => [+h.tagName[1], h.textContent.trim().replace(/\s+/g, ' ')]).filter((h) => h[1]).slice(0, 60);
-    const links = [...doc.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')).filter((h) => h && !/^(mailto:|tel:|javascript:|#)/i.test(h));
     const text = (doc.body?.textContent || '').replace(/\s+/g, ' ').trim();
     return { title, heads, links, text, words: text ? text.split(' ').length : 0 };
   }
