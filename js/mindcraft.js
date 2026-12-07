@@ -548,15 +548,34 @@
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     const buf = await f.arrayBuffer();
     if (/\.json$/i.test(f.name)) { try { const n = MCTrilium.restore(JSON.parse(new TextDecoder().decode(buf))); toast(`${n} notes brought back from the backup.`); refresh(); } catch (err) { toast(err.message, 5000); } return; }
-    // Every outside source comes in as a bush beside the trees: its notes keep the shape they had there
-    // (order, nesting, clones, labels, links), and you graft from it into your own tree when you want.
-    const holder = S.newNote({ title: `Trilium — ${f.name.replace(/\.zip$/i, '')}`, tags: [{ name: 'bush', value: 'trilium' }, { name: 'source', value: f.name }, { name: 'imported', value: new Date().toISOString().slice(0, 10) }], html: `<p>A bush: notes brought over from Trilium (${esc(f.name)}) on ${new Date().toLocaleString()}, kept in the shape they had there. Right-click a note › <b>Graft into my tree</b> to make it part of yours.</p>` });
-    const hb = S.place(holder.id, 'root', 900);
-    dialog('Bringing your Trilium notes over', `<p>${esc(f.name)}</p><div class="mc-progress"><i id="impBar"></i></div><p id="impText">Reading…</p>`, [], () => {});
+    await plantBush(`Trilium — ${f.name.replace(/\.zip$/i, '')}`, f.name, [buf]);
+  });
+  // Every outside source comes in as a bush beside the trees: its notes keep the shape they had there
+  // (order, nesting, clones, labels, links), and you graft from it into your own tree when you want.
+  // One source = one bush: several Trilium notebooks from the same Trilium go into the same bush.
+  async function plantBush(title, source, zips) {
+    let holder = S.kidsOf('root').map((b) => note(b.note)).find((n) => isBush(n) && n.title === title);
+    if (!holder) { holder = S.newNote({ title, tags: [{ name: 'bush', value: 'trilium' }, { name: 'source', value: source }, { name: 'imported', value: new Date().toISOString().slice(0, 10) }], html: `<p>A bush: notes brought over from Trilium (${esc(source)}) on ${new Date().toLocaleString()}, kept in the shape they had there. Right-click a note › <b>Graft into my tree</b> to make it part of yours.</p>` }); S.place(holder.id, 'root', 900); }
+    const hb = S.placesOf(holder.id)[0];
+    dialog('Bringing your Trilium notes over', `<p>${esc(source)}</p><div class="mc-progress"><i id="impBar"></i></div><p id="impText">Reading…</p>`, [], () => {});
+    let notes = 0, clones = 0;
     try {
-      const r = await MCTrilium.importZip(buf, holder.id, (d, t) => { $('#impBar').style.width = Math.round((d / Math.max(t, 1)) * 100) + '%'; $('#impText').textContent = `${d} of ${t} notes`; });
-      closeDialog(); expanded.add(hb.id); openBranch(hb.id); toast(`A bush of ${r.notes} notes is planted beside your tree${r.clones ? ` (${r.clones} live in more than one place, as in Trilium)` : ''}.`, 6000);
-    } catch (err) { closeDialog(); toast('Couldn’t read that file: ' + err.message, 6000); console.error(err); }
+      for (let i = 0; i < zips.length; i++) {
+        const r = await MCTrilium.importZip(zips[i], holder.id, (d, t) => { $('#impBar').style.width = Math.round(((i + d / Math.max(t, 1)) / zips.length) * 100) + '%'; $('#impText').textContent = `Part ${i + 1} of ${zips.length}: ${d} of ${t} notes`; });
+        notes += r.notes; clones += r.clones;
+      }
+      closeDialog(); expanded.add(hb.id); openBranch(hb.id); toast(`A bush of ${notes} notes is planted beside your tree${clones ? ` (${clones} live in more than one place, as in Trilium)` : ''}.`, 6000);
+    } catch (err) { closeDialog(); toast('Couldn’t read that: ' + err.message, 6000); console.error(err); }
+    return { notes, clones };
+  }
+  // Receiving straight from a Trilium page in the same browser (no file in between): a page on this network opens
+  // MindCraft#receive in a frame and posts {type:'mindcraft-bush', title, source, zips:[ArrayBuffer…]}.
+  const LAN = /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/;
+  if (location.hash === '#receive') addEventListener('message', async (e) => {
+    if (!LAN.test(e.origin) || !e.data || e.data.type !== 'mindcraft-bush') return;
+    await ready;
+    const r = await plantBush(String(e.data.title || 'Trilium'), String(e.data.source || e.origin), e.data.zips || []);
+    e.source && e.source.postMessage({ type: 'mindcraft-bush-done', ...r }, e.origin);
   });
   async function exportTrilium() {
     flushEdit(); const id = cur.note || (myTree() || {}).id; const blob = await MCTrilium.exportZip([id]);
@@ -583,7 +602,8 @@
   addEventListener('beforeunload', flushEdit);
   document.addEventListener('visibilitychange', () => { if (document.hidden) flushEdit(); });
 
-  (async function start() {
+  let ready = null;
+  ready = (async function start() {
     if (window.CraftAccount) CraftAccount.button($('#acct')); else $('#acct').hidden = true;
     await S.load(); ensureForest(); drawSaved();
     const b = ui.open && S.branches.get(ui.open);
