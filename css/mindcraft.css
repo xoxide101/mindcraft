@@ -3,6 +3,8 @@
   --bg: #f6f7f9; --panel: #ffffff; --line: #e3e6eb; --line2: #eef0f3; --ink: #1f2430; --ink2: #5b6372; --ink3: #8a92a0;
   --accent: #3b6fd8; --accent-soft: #e8effc; --top: #1f2430; --top-ink: #f3f5f8; --warn: #b4412f;
   --radius: 10px; --side: 290px;
+  /* the shared Craft names (the login box and other shared parts use these) */
+  --text: var(--ink); --dim: var(--ink2); --panel-2: #f3f5f8;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 15px; color: var(--ink);
 }
 * { box-sizing: border-box; }
