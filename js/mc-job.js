@@ -28,7 +28,7 @@
   const TAGS = new Set(['jobBranch', 'jobPart', 'jobCard', 'jobRef', 'jobSug', 'stage', 'jobTitle', 'jobId', 'payFrom', 'payTo', 'payPer', 'jobType', 'workType', 'travelHow', 'hybridDays',
     'postingUrl', 'dateFound', 'dateApplied', 'appliedHow', 'account', 'nextStep', 'followUp', 'rating', 'closedWhy', 'closedDate', 'startDate', 'postingCopy', 'interview', 'ivDate', 'ivKind', 'ivWho', 'ivHow', 'jobAutoTitle',
     'gigKind', 'gigStatus', 'gigPlatform', 'gigPay', 'gigRate', 'gigNeeds', 'gigStart', 'gigLog', 'lgDate', 'lgHours', 'lgEarned', 'lgCosts', 'lgMiles', 'lgNote',
-    'namePrefix', 'nameFirst', 'nameMiddle', 'nameLast', 'nameSuffix', 'nickname', 'role', 'dept', 'birthday', 'phone', 'email', 'website', 'adrLabel', 'adrStreet', 'adrExtended', 'adrPobox', 'adrCity', 'adrRegion', 'adrPostcode', 'adrCountry', 'hours', 'industry']);
+    'namePrefix', 'nameFirst', 'nameMiddle', 'nameLast', 'nameSuffix', 'nickname', 'role', 'dept', 'birthday', 'phone', 'email', 'website', 'adrLabel', 'adrStreet', 'adrExtended', 'adrPobox', 'adrCity', 'adrRegion', 'adrPostcode', 'adrCountry', 'hours', 'industry', 'jobGroup', 'lookFor']);
 
   // ---------------------------------------------------------------- the branch
   const PARTS = [
@@ -84,14 +84,46 @@
   }
 
   // where an opportunity sits is its state: move its branch inside the Job Branch
+  // Inside Opportunities, Pursuing prospects and Passed, jobs sit in a folder for the job site (engine) they came from,
+  // or for the company when it was the company's own site; the same folder shows up again in each part a job moves to.
+  const GROUPED = ['opportunities', 'pursuing', 'passed'];
+  const partIds = () => new Map(PARTS.map(([k]) => [(part(k) || {}).id, k]));
+  function jobBranch(n) {   // the branch that holds this job inside the Job Branch (in a part, or in a group folder of a part)
+    const ids = partIds();
+    return S().placesOf(n.id).find((x) => ids.has(x.parent) || (S().notes.get(x.parent) && has(S().notes.get(x.parent), 'jobGroup'))) || null;
+  }
+  // up from a folder until a part: which part it is in
+  function partAbove(id) { const ids = partIds(); for (let i = 0; i < 6 && id; i++) { if (ids.has(id)) return ids.get(id); const b = S().placesOf(id)[0]; id = b ? b.parent : ''; } return ''; }
+  const partOf = (n) => { const b = jobBranch(n); return b ? partAbove(b.parent) : ''; };
+  // the folders a job files under: the job board, then the company it is for (“via Indeed to that firm”);
+  // no company level when the source is that company’s own (a careers page or a search at one company)
+  function groupPath(n) {
+    const src = rels(n, 'source')[0], co = rels(n, 'company')[0];
+    if (src) return co && rels(S().notes.get(src), 'company')[0] !== co ? [src, co] : [src];
+    return co ? [co] : [];
+  }
+  const groupFor = (n) => groupPath(n)[0] || '';
+  function groupFolder(partNote, cardId) {
+    const have = S().kidsOf(partNote.id).map((b) => S().notes.get(b.note)).find((x) => x && !x.trashed && tv(x, 'jobGroup') === cardId);
+    if (have) return have;
+    const card = S().notes.get(cardId);
+    const g = S().newNote({ title: card.title || 'Untitled', tags: [{ name: 'jobGroup', value: cardId }, { name: 'mcIcon', value: tv(card, 'jobRef') === 'source' ? '🔎' : '🏢' }] });
+    S().place(g.id, partNote.id, 99999); return g;
+  }
+  function dropEmpty(id) {   // a group folder with nothing left in it goes away, and its parent folder too if that empties
+    const g = S().notes.get(id); if (!g || !has(g, 'jobGroup') || S().kidsOf(id).length) return;
+    const up = (S().placesOf(id)[0] || {}).parent;
+    for (const b of S().placesOf(id)) S().branches.delete(b.id);
+    S().saveTree(); S().dropNote(id); if (up) dropEmpty(up);   // an empty folder holds nothing worth keeping: gone, not in Trash
+  }
   function moveTo(n, key) {
     const to = part(key); if (!to) return;
-    const parts = new Set(PARTS.map(([k]) => (part(k) || {}).id));
-    const b = S().placesOf(n.id).find((x) => parts.has(x.parent));
-    if (b) { if (b.parent === to.id) return; b.parent = to.id; b.pos = -Date.now() / 1000; } else S().place(n.id, to.id, -Date.now() / 1000);
-    S().saveTree(); M().drawTree();
+    let dest = to; if (GROUPED.includes(key)) for (const g of groupPath(n)) dest = groupFolder(dest, g);
+    const b = jobBranch(n); const was = b && b.parent;
+    if (b) { if (b.parent === dest.id) return; b.parent = dest.id; b.pos = -Date.now() / 1000; } else S().place(n.id, dest.id, -Date.now() / 1000);
+    S().saveTree(); if (was) dropEmpty(was); M().drawTree();
   }
-  const partOf = (n) => { const parts = new Map(PARTS.map(([k]) => [(part(k) || {}).id, k])); const b = S().placesOf(n.id).find((x) => parts.has(x.parent)); return b ? parts.get(b.parent) : ''; };
+  const regroup = (n) => { const k = partOf(n); if (k) moveTo(n, k); };
 
   // ---------------------------------------------------------------- reading a pasted posting
   // Only what the wording makes plain; anything found is a suggestion (marked) until you touch it.
@@ -118,8 +150,39 @@
     if (/\bremote\b|work from home|\bwfh\b|telecommut/i.test(t)) wt.push(/call cent(er|re)|phone|inbound|outbound|calls\b/i.test(t) ? 'remote-phone' : 'remote-computer');
     if (/\btravel\b/i.test(t) && !/no travel/i.test(t)) wt.push('travel');
     out.workType = wt;
+    out.contact = line(/^(?:contact(?:\s*person|\s*name)?|recruiter|hiring\s*manager|posted\s*by|reach\s*out\s*to|questions\??\s*contact)\s*[:\-–]\s*(.+)$/i).replace(/\s*[(<,|].*$/, '').replace(/\s+(at|@)\s+\S+$/, '').trim();
+    if (out.contact && (/@|\d{3}/.test(out.contact) || out.contact.split(/\s+/).length > 5)) out.contact = '';
+    out.emails = [...new Set((t.match(/[\w.+-]+@[\w-]+\.[\w.-]+\w/g) || []).map((e) => e.toLowerCase()))];
+    out.phones = [...new Set((t.match(/(?:\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}\b/g) || []).map((p) => p.trim()))];
     return out;
   }
+  // job sites (engines) known by their address; any other address is taken as the company's own site
+  const ENGINES = [[/indeed\./, 'Indeed'], [/linkedin\./, 'LinkedIn'], [/ziprecruiter\./, 'ZipRecruiter'], [/glassdoor\./, 'Glassdoor'], [/monster\./, 'Monster'], [/careerbuilder\./, 'CareerBuilder'],
+    [/simplyhired\./, 'SimplyHired'], [/usajobs\./, 'USAJOBS'], [/craigslist\./, 'Craigslist'], [/snagajob\./, 'Snagajob'], [/dice\.com/, 'Dice'], [/flexjobs\./, 'FlexJobs'], [/upwork\./, 'Upwork'], [/handshake|joinhandshake/, 'Handshake'], [/google\.com\/.*jobs|jobs\.google/, 'Google Jobs'], [/illinoisjoblink|joblink|jobbank|\.gov\//, 'State job bank']];
+  function engineOf(url, text) {
+    let host = ''; try { host = new URL(url).hostname + new URL(url).pathname; } catch (e) { /* no address */ }
+    for (const [re, name] of ENGINES) if (host && re.test(host)) return name;
+    const m = String(text || '').match(/\b(?:via|on|from|posted on|apply on)\s+(Indeed|LinkedIn|ZipRecruiter|Glassdoor|Monster|CareerBuilder|SimplyHired|USAJOBS|Craigslist|Snagajob|Dice|FlexJobs|Upwork|Handshake)\b/i);
+    return m ? ENGINES.map((e) => e[1]).find((n) => n.toLowerCase() === m[1].toLowerCase()) : '';
+  }
+  // a source card whose page has the same address (a careers page or a saved search); several there: the one whose
+  // “looking for” words best match the posting
+  function sourceByUrl(url, text, n) {
+    let o = ''; try { o = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return ''; }
+    const comp = rels(n, 'company')[0];
+    const cands = refsOf('source').filter((c) => pairs(c, 'website').some(([, v]) => { try { return new URL(v).hostname.replace(/^www\./, '') === o; } catch (e) { return false; } }) || (comp && rels(c, 'company')[0] === comp && tv(c, 'lookFor')));
+    if (!cands.length) return '';
+    const low = String(text || '').toLowerCase();
+    const score = (c) => tv(c, 'lookFor').toLowerCase().split(/[,;]+/).map((w) => w.trim()).filter(Boolean).reduce((a, w) => a + (low.includes(w) ? 1 : 0), 0);
+    return cands.sort((a, b) => score(b) - score(a))[0].id;
+  }
+  // find a card by name, or make it: what a posting names becomes a card right away (you can fix it after)
+  function cardFor(rel, name, n) {
+    const want = REF[rel][2]; const low = name.trim().toLowerCase();
+    let x = live().find((c) => tv(c, 'jobRef') === want && (c.title || '').trim().toLowerCase() === low && (rel !== 'location' || !rels(n, 'company')[0] || parentOf(c) === rels(n, 'company')[0]));
+    return x ? [x.id, false] : [makeRef(rel, name.trim(), n), true];
+  }
+  function addVals(card, k, vals, label) { const have = new Set(pairs(card, k).map(([, v]) => v.toLowerCase())); let added = 0; for (const v of vals) if (!have.has(v.toLowerCase())) { card.tags.push({ name: k, value: `${label}|${v}` }); added++; } if (added) save(card); return added; }
 
   // ---------------------------------------------------------------- the card
   const STAGES = [['found', 'Found', 'You found it: nothing done yet'], ['saved', 'Saved', 'Worth a closer look'], ['applied', 'Applied', 'You sent your application (moves it to Pursuing prospects)'], ['interviewing', 'Interviewing', 'At least one interview set or done'], ['offer', 'Offer', 'They made you an offer']];
@@ -142,13 +205,14 @@
     const ids = rels(n, rel); const [, icon] = REF[rel];
     const chips = ids.map((id) => `<span class="jc-chip" title="Open ${esc(M().titleOf(id))}"><a data-open="${id}">${icon} ${esc(M().titleOf(id))}</a><button data-unrel="${rel}" data-id="${id}" title="Take this link off (the card itself stays)">×</button></span>`).join('');
     const pend = (rel === 'company' || rel === 'location') && sug(n, rel) && !ids.length ? ((pending[n.id] || {})[rel] || '') : '';
-    return `<div class="jc-f jc-pick${pend ? ' sug' : ''}" title="${esc(tip)}"><span>${label}</span><div class="jc-pickbox">${chips}${multi || !ids.length ? `<input data-rel="${rel}" placeholder="${multi && ids.length ? '＋ another' : 'type to find or add…'}" value="${esc(pend)}" autocomplete="off">` : ''}</div></div>`;
+    return `<div class="jc-f jc-pick${pend || sug(n, rel) ? ' sug' : ''}" title="${esc(tip)}${sug(n, rel) ? ' (read from the posting: check it)' : ''}"><span>${label}</span><div class="jc-pickbox">${chips}${multi || !ids.length ? `<input data-rel="${rel}" placeholder="${multi && ids.length ? '＋ another' : 'type to find or add…'}" value="${esc(pend)}" autocomplete="off">` : ''}</div></div>`;
   }
   const pending = {};   // names read from a posting, waiting in their box until you pick or add the card
 
   function draw(n, el) {
     host = el; curId = n.id;
     if (tv(n, 'jobPart')) return drawPart(n, el);
+    if (has(n, 'jobGroup')) return drawGroup(n, el);
     if (['person', 'company', 'location', 'source'].includes(tv(n, 'jobRef'))) return drawSheet(n, el);
     if (tv(n, 'jobCard') === 'gig') return drawGig(n, el);
     if (tv(n, 'jobCard') !== 'opportunity') { el.hidden = true; el.innerHTML = ''; return; }
@@ -226,20 +290,38 @@
     </div>`;
   }
 
+  // every job under a folder, with the folders it sits in on the way down
+  function jobsUnder(n, path = []) {
+    const out = [];
+    for (const b of S().kidsOf(n.id)) { const x = S().notes.get(b.note); if (!x || x.trashed) continue;
+      if (tv(x, 'jobCard') === 'opportunity') out.push([x, path]); else if (has(x, 'jobGroup')) out.push(...jobsUnder(x, [...path, x])); }
+    return out;
+  }
+  function drawGroup(n, el) {   // a job-site or company folder inside a part: the jobs in it, and a way to its card
+    const card = S().notes.get(tv(n, 'jobGroup')); if (card && card.title && n.title !== card.title) { n.title = card.title; save(n); }
+    const pk = partAbove(n.id);
+    const all = jobsUnder(n); const jobs = all.map(([x]) => x);
+    el.hidden = false;
+    el.innerHTML = `<div class="jc jc-list"><div class="jc-row">${card ? `<a class="jc-b" data-open="${card.id}" title="Open the ${esc(tv(card, 'jobRef'))} card: phones, emails, everyone and every job there">${tv(card, 'jobRef') === 'source' ? '🔎' : '🏢'} ${esc(card.title)} card</a>` : ''}<span class="jc-hint">${jobs.length} job${jobs.length === 1 ? '' : 's'} from here in ${esc((PARTS.find(([k]) => k === pk) || [, , ''])[2])}</span></div>
+      ${jobs.length ? `<table class="jc-tab"><thead><tr><th title="The company folder inside this one">For</th><th>Job</th><th>Stage</th><th>Date</th></tr></thead><tbody>${all.map(([x, gs]) => `<tr><td>${gs.map((g) => `<a data-open="${g.id}">${esc(g.title)}</a>`).join(' › ')}</td><td><a data-open="${x.id}">${esc(tv(x, 'jobTitle') || x.title)}</a></td><td>${esc(pk === 'passed' ? tv(x, 'closedWhy') : (STAGES.find(([v]) => v === tv(x, 'stage')) || [, ''])[1])}</td><td>${esc(tv(x, 'closedDate') || tv(x, 'followUp') || tv(x, 'dateApplied') || tv(x, 'dateFound'))}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
+  }
   function drawPart(n, el) {
     const key = tv(n, 'jobPart');
     const kids = S().kidsOf(n.id).map((b) => S().notes.get(b.note)).filter((x) => x && !x.trashed);
-    const jobs = kids.filter((x) => tv(x, 'jobCard') === 'opportunity');
     if (key === 'gigs') return drawGigs(n, el, kids);
     if (['people', 'companies', 'sources'].includes(key)) return drawSheetList(n, el, key);
     if (!['opportunities', 'pursuing', 'passed', 'history'].includes(key)) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
+    // tidy: a job that knows its job site or company goes into that folder
+    const jobs = jobsUnder(n);
+    if (GROUPED.includes(key)) for (const [x] of jobs) moveTo(x, key);
+    const jobs2 = jobsUnder(n);
     const comp = (x) => rels(x, 'company').map((id) => M().titleOf(id)).join(', ');
-    const row = (x) => `<tr><td><a data-open="${x.id}" title="Open this job">${esc(tv(x, 'jobTitle') || x.title || 'Untitled')}</a></td><td>${esc(comp(x))}</td><td>${esc(key === 'passed' ? tv(x, 'closedWhy') : key === 'history' ? tv(x, 'startDate') : (STAGES.find(([v]) => v === tv(x, 'stage')) || [, ''])[1])}</td><td>${esc(key === 'passed' ? tv(x, 'closedDate') : tv(x, 'followUp') || tv(x, 'dateApplied') || tv(x, 'dateFound'))}</td></tr>`;
-    const head = key === 'passed' ? ['Job', 'Company', 'Why', 'Closed'] : key === 'history' ? ['Job', 'Company', 'Started', ''] : ['Job', 'Company', 'Stage', key === 'pursuing' ? 'Follow up / applied' : 'Found'];
+    const row = ([x, gs]) => `<tr><td>${gs.map((g) => `<a data-open="${g.id}" title="Open this folder">${esc(g.title)}</a>`).join(' › ')}</td><td><a data-open="${x.id}" title="Open this job">${esc(tv(x, 'jobTitle') || x.title || 'Untitled')}</a></td><td>${esc(comp(x))}</td><td>${esc(key === 'passed' ? tv(x, 'closedWhy') : key === 'history' ? tv(x, 'startDate') : (STAGES.find(([v]) => v === tv(x, 'stage')) || [, ''])[1])}</td><td>${esc(key === 'passed' ? tv(x, 'closedDate') : tv(x, 'followUp') || tv(x, 'dateApplied') || tv(x, 'dateFound'))}</td></tr>`;
+    const head = ['Job site / company', ...(key === 'passed' ? ['Job', 'Company', 'Why', 'Closed'] : key === 'history' ? ['Job', 'Company', 'Started', ''] : ['Job', 'Company', 'Stage', key === 'pursuing' ? 'Follow up / applied' : 'Found'])];
     el.innerHTML = `<div class="jc jc-list">
-      <div class="jc-row">${key === 'opportunities' || key === 'pursuing' ? '<button class="mc-btn mc-primary" data-a="new" title="Start a card for a job you found: paste the posting, fill the rest as you go">＋ New opportunity</button>' : ''}<span class="jc-hint">${jobs.length} job${jobs.length === 1 ? '' : 's'} here</span></div>
-      ${jobs.length ? `<table class="jc-tab"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${jobs.map(row).join('')}</tbody></table>` : ''}
+      <div class="jc-row">${key === 'opportunities' || key === 'pursuing' ? '<button class="mc-btn mc-primary" data-a="new" title="Start a card for a job you found: paste the posting, fill the rest as you go">＋ New opportunity</button>' : ''}<span class="jc-hint">${jobs2.length} job${jobs2.length === 1 ? '' : 's'} here</span></div>
+      ${jobs2.length ? `<table class="jc-tab"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${jobs2.map(row).join('')}</tbody></table>` : ''}
     </div>`;
   }
 
@@ -319,6 +401,13 @@
   }
   const backOf = (id, rel, pred = () => true) => live().filter((x) => (x.relations || []).some((r) => r.name === rel && r.to === id) && pred(x));
   const listLinks = (xs, icon) => xs.length ? xs.map((x) => `<a class="jc-chip jc-link" data-open="${x.id}" title="Open ${esc(x.title)}">${icon || ''} ${esc(x.title || 'Untitled')}</a>`).join(' ') : '<span class="jc-hint">none yet</span>';
+  // jobs pointing at a card, split by where each stands: what you are working on first
+  function byPart(list) {
+    if (!list.length) return '<div class="jc-hint">None yet.</div>';
+    const order = ['pursuing', 'opportunities', 'history', 'passed', 'gigs', ''];
+    const groups = new Map(order.map((k) => [k, []])); for (const x of list) { const k = partOf(x); (groups.get(k) || groups.get('')).push(x); }
+    return [...groups].filter(([, xs]) => xs.length).map(([k, xs]) => { const P = PARTS.find(([p]) => p === k); return `<div class="jc-also"><b title="${esc(P ? P[3] : '')}">${P ? P[1] + ' ' + P[2] : 'Other'} (${xs.length})</b> ${listLinks(xs, '💼')}</div>`; }).join('');
+  }
   function drawSheet(n, el) {
     el.hidden = false;
     const kind = tv(n, 'jobRef');
@@ -337,7 +426,7 @@
       body = `<section class="jc-s"><h4>🏢 The company</h4><div class="jc-grid">${field(n, 'industry', 'Industry', 'What they do: retail, health care, logistics…')}</div>
           ${rows(n, 'phone', 'Phones', PHONE_L, 'tel', 'Main and HR numbers')}${rows(n, 'email', 'Emails', EMAIL_L, 'email', 'HR, careers, general')}${rows(n, 'website', 'Websites', WEB_L, 'url', 'Their site and careers page')}</section>
         <section class="jc-s"><h4>📍 Locations <button class="jc-b" data-a="newloc" title="Add a place this company has: an office, store, warehouse">＋ Location</button></h4><div class="jc-also">${listLinks(locs, '📍')}</div></section>
-        <section class="jc-s"><h4>🔗 With this company</h4><div class="jc-also">People: ${listLinks(backOf(n.id, 'company', (x) => tv(x, 'jobRef') === 'person'), '👤')} <button class="jc-b" data-a="newperson" title="Add a person who works here (filed in People)">＋ Person</button></div><div class="jc-also">Jobs: ${listLinks(jobs('company'), '💼')}</div></section>`;
+        <section class="jc-s"><h4>🔗 With this company</h4><div class="jc-also">People: ${listLinks(backOf(n.id, 'company', (x) => tv(x, 'jobRef') === 'person'), '👤')} <button class="jc-b" data-a="newperson" title="Add a person who works here (filed in People)">＋ Person</button></div></section><section class="jc-s"><h4>⚓ Jobs with this company <button class="jc-b" data-a="newfrom" title="A new job card, already linked to this company">＋ New job here</button></h4>${byPart(jobs('company'))}</section>`;
     } else if (kind === 'location') {
       const co = parentOf(n); const coN = co && S().notes.get(co);
       body = `<section class="jc-s"><h4>📍 Address${coN && tv(coN, 'jobRef') === 'company' ? ` <span class="jc-hint">· a place of <a data-open="${co}">${esc(coN.title)}</a></span>` : ''}</h4>${address(n)}</section>
@@ -345,9 +434,9 @@
           <div class="jc-grid">${field(n, 'hours', 'Hours', 'Office hours, or when a person answers: “Mon–Fri 8–5, call before 10”')}</div></section>
         <section class="jc-s"><h4>🔗 Here</h4><div class="jc-also">People: ${listLinks(backOf(n.id, 'location', (x) => tv(x, 'jobRef') === 'person'), '👤')} <button class="jc-b" data-a="newperson" title="Add a person at this place (filed in People)">＋ Person</button></div><div class="jc-also">Jobs: ${listLinks(jobs('location'), '💼')}</div></section>`;
     } else if (kind === 'source') {
-      body = `<section class="jc-s"><h4>🔎 The source</h4><div class="jc-grid">${field(n, 'account', 'Account used', 'The account or email you use there: the name only. Passwords belong in your password manager, never here.')}</div>
+      body = `<section class="jc-s"><h4 title="A job site, an agency, a company’s careers page, or one search you keep running there (“Microsoft · remote jobs”)">🔎 The source</h4><div class="jc-grid">${picker(n, 'company', 'Company', 'For a company’s own careers page or a search at one company: which company')}${field(n, 'lookFor', 'Looking for', 'What this search is for: “remote”, “customer support, part-time”. Jobs from it are kept together under this card.')}${field(n, 'account', 'Account used', 'The account or email you use there: the name only. Passwords belong in your password manager, never here.')}</div>
           ${rows(n, 'website', 'Websites', WEB_L, 'url', 'The site, your saved searches, alerts')}${rows(n, 'phone', 'Phones', PHONE_L, 'tel', 'For an agency: their numbers')}${rows(n, 'email', 'Emails', EMAIL_L, 'email', 'For an agency: their emails')}</section>
-        <section class="jc-s"><h4>🔗 Jobs found here</h4><div class="jc-also">${listLinks(jobs('source'), '💼')}</div></section>`;
+        <section class="jc-s"><h4>⚓ Jobs from here <button class="jc-b" data-a="newfrom" title="A new job card, already linked to this source${rels(n, 'company')[0] ? ' and its company' : ''}">＋ New job from here</button>${pairs(n, 'website')[0] ? ` <a class="jc-b" href="${esc(pairs(n, 'website')[0][1])}" target="_blank" rel="noopener" title="Open the search or careers page in a new tab">↗ Open the page</a>` : ''}</h4>${byPart(jobs('source'))}</section>`;
     }
     el.innerHTML = `<div class="jc jc-sheet">${body}<div class="jc-row"><button class="jc-b" data-a="vcard" title="Save this card as a .vcf file: ContactsCraft, Outlook, Google and phones read it">📇 Save as vCard</button><span class="jc-hint">Your own notes go in the page below.</span></div></div>`;
   }
@@ -399,10 +488,10 @@
     if (t.dataset.multi) { const vals = [...host.querySelectorAll(`[data-multi="${t.dataset.multi}"]:checked`)].map((x) => x.value); setTags(n, t.dataset.multi, vals); confirm(n, t.dataset.multi); save(n); redraw(); return; }
     if (t.dataset.lgt) { const l = S().notes.get(t.closest('tr').dataset.lg); setTag(l, t.dataset.lgt, t.value.trim()); if (t.dataset.lgt === 'lgDate') l.title = `Day · ${tv(l, 'lgDate')}`; clearTimeout(onInput.l); onInput.l = setTimeout(() => { save(l); }, 300); redrawSums(); return; }
     if (t.dataset.ivt) { const iv = S().notes.get(t.closest('tr').dataset.iv); setTag(iv, t.dataset.ivt, t.value.trim()); if (t.dataset.ivt === 'ivDate' || t.dataset.ivt === 'ivKind') iv.title = `Interview · ${tv(iv, 'ivDate')}${tv(iv, 'ivKind') ? ' · ' + tv(iv, 'ivKind') : ''}`; clearTimeout(onInput.i); onInput.i = setTimeout(() => save(iv), 400); return; }
-    if (t.dataset.rel) showMatches(t);
+    if (t.dataset.rel && e.type === 'input' && t.isConnected) showMatches(t);
   }
   // it moved in the tree: open it where it is now, so the crumbs and the outline follow
-  function moved(n) { const b = S().placesOf(n.id).find((x) => PARTS.some(([k]) => (part(k) || {}).id === x.parent)); M().flushEdit(); if (b) M().openBranch(b.id); else redraw(); }
+  function moved(n) { const b = jobBranch(n); M().flushEdit(); if (b) M().openBranch(b.id); else redraw(); }
   // totals follow the log without losing your place in it
   function redrawSums() { const n = cur(); const box = host && host.querySelector('.jc-sums'); if (n && box) box.innerHTML = sumsHtml(logsOf(n)); }
   function redraw() { const n = cur(); if (n && host) { const y = host.closest('.mc-view')?.scrollTop; draw(n, host); if (y != null) host.closest('.mc-view').scrollTop = y; } }
@@ -413,7 +502,7 @@
     if (!a) { if (!e.target.closest('.jc-dd, [data-rel]')) hideMatches(); return; }
     if (a.dataset.open) { e.preventDefault(); M().open(a.dataset.open); return; }
     if (a.dataset.pick) { e.preventDefault(); return pick(a); }
-    if (a.dataset.unrel) { setRels(n, a.dataset.unrel, rels(n, a.dataset.unrel).filter((id) => id !== a.dataset.id)); save(n); autoTitle(n); save(n); return redraw(); }
+    if (a.dataset.unrel) { setRels(n, a.dataset.unrel, rels(n, a.dataset.unrel).filter((id) => id !== a.dataset.id)); autoTitle(n); save(n); if (['source', 'company'].includes(a.dataset.unrel) && tv(n, 'jobCard') === 'opportunity') { regroup(n); return moved(n); } return redraw(); }
     if (a.dataset.rate) { const r = +a.dataset.rate; setTag(n, 'rating', +tv(n, 'rating') === r ? '' : r); save(n); return redraw(); }
     if (a.dataset.copy != null) { navigator.clipboard?.writeText(a.dataset.copy); M().toast('Copied: ' + a.dataset.copy); return; }
     if (a.dataset.madd) { n.tags.push({ name: a.dataset.madd, value: a.dataset.l + '|' }); save(n); redraw(); const r = host.querySelectorAll(`.jc-mrow[data-mk="${a.dataset.madd}"] .mv`); r[r.length - 1]?.focus(); return; }
@@ -427,6 +516,7 @@
     const act = a.dataset.a;
     if (act === 'new') return newOpportunity();
     if (act === 'newgig') return newGig();
+    if (act === 'newfrom') { const job = newOpportunity(); if (!job) return; const k = tv(n, 'jobRef'); if (k === 'source') { setRels(job, 'source', [n.id]); const c = rels(n, 'company')[0]; if (c) setRels(job, 'company', [c]); } if (k === 'company') setRels(job, 'company', [n.id]); autoTitle(job); save(job); regroup(job); return moved(job); }
     if (act === 'vcard') return saveVcf([n], n.title || 'contact');
     if (act === 'vcards') { const want = { people: 'person', companies: 'company', sources: 'source' }[tv(n, 'jobPart')]; return saveVcf(live().filter((x) => tv(x, 'jobRef') === want || (want === 'company' && tv(x, 'jobRef') === 'location')), n.title || 'contacts'); }
     if (act === 'newref' || act === 'newloc' || act === 'newperson') {
@@ -468,8 +558,8 @@
     if (!id) return;
     const multi = ['location', 'source', 'contact'].includes(rel);
     setRels(n, rel, multi ? [...rels(n, rel), id] : [id]);
-    if (rel === 'company' || rel === 'location') { if (pending[n.id]) delete pending[n.id][rel]; confirm(n, rel); }
-    autoTitle(n); save(n); hideMatches(); redraw();
+    if (pending[n.id]) delete pending[n.id][rel]; confirm(n, rel);
+    autoTitle(n); save(n); hideMatches(); if (rel === 'source' || rel === 'company') { const b0 = jobBranch(n); regroup(n); if (jobBranch(n) !== b0 || (b0 && jobBranch(n).parent !== b0.parent)) return moved(n); } redraw();
     setTimeout(() => { const i = host.querySelector(`input[data-rel="${rel}"]`); if (i && multi) i.focus(); }, 20);
   }
   function makeRef(rel, text, n) {
@@ -506,10 +596,22 @@
       const got = readPosting(text); const sugs = new Set(tvs(n, 'jobSug'));
       for (const k of ['jobTitle', 'jobId', 'payFrom', 'payTo', 'payPer', 'jobType']) if (got[k] && !tv(n, k)) { setTag(n, k, got[k]); sugs.add(k); }
       if (got.workType.length && !tvs(n, 'workType').length) { setTags(n, 'workType', got.workType); sugs.add('workType'); }
-      for (const rel of ['company', 'location']) { const name = got[rel]; if (!name || rels(n, rel).length) continue; const same = refsOf(rel).find((x) => (x.title || '').toLowerCase() === name.toLowerCase()); if (same) setRels(n, rel, [same.id]); else { (pending[n.id] = pending[n.id] || {})[rel] = name; sugs.add(rel); } }
+      // what it names becomes cards at once, each in its own section: company, its location, the person, the job site
+      const made = [];
+      for (const rel of ['company', 'location']) { const name = got[rel]; if (!name || rels(n, rel).length) continue; const [id, isNew] = cardFor(rel, name, n); setRels(n, rel, [id]); sugs.add(rel); if (isNew) made.push(name); }
+      const src = !rels(n, 'source').length && sourceByUrl(url || tv(n, 'postingUrl'), text, n);
+      if (src) { setRels(n, 'source', [src]); sugs.add('source'); }
+      const eng = engineOf(url || tv(n, 'postingUrl'), text);
+      if (eng && !rels(n, 'source').length) { const [id, isNew] = cardFor('source', eng, n); setRels(n, 'source', [id]); sugs.add('source'); if (isNew) made.push(eng); const sc = S().notes.get(id); if (url && sc && !pairs(sc, 'website').length) addVals(sc, 'website', [new URL(url).origin], 'website'); }
+      let who = null;
+      if (got.contact) { const [id, isNew] = cardFor('contact', got.contact, n); setRels(n, 'contact', [...new Set([...rels(n, 'contact'), id])]); sugs.add('contact'); who = S().notes.get(id); if (isNew) made.push(got.contact); }
+      // phones and emails go on the person named, else on the company
+      const to = who || (rels(n, 'company')[0] && S().notes.get(rels(n, 'company')[0]));
+      if (to) { addVals(to, 'phone', got.phones, who ? 'work' : 'main'); addVals(to, 'email', got.emails, who ? 'work' : 'HR'); }
+      if (made.length) M().drawTree();
       setTags(n, 'jobSug', [...sugs]); autoTitle(n); save(n);
-      back.hidden = true; M().drawTree(); redraw();
-      M().toast(sugs.size ? 'Copy kept. Fields found in it are marked yellow: check them.' : 'Copy kept.', 4500);
+      back.hidden = true; regroup(n); M().drawTree(); moved(n);
+      M().toast((made.length ? `Cards made: ${made.join(', ')}. ` : '') + (sugs.size ? 'Copy kept. What was read from it is marked yellow: check it.' : 'Copy kept.'), 6000);
     });
     back.hidden = false; setTimeout(() => $('#jcBox').focus(), 30);
   }
@@ -537,5 +639,5 @@
     document.addEventListener('mousedown', (e) => { if (dd && !e.target.closest('.jc-dd') && !e.target.closest('[data-rel]')) hideMatches(); });
   }
 
-  window.MCJob = { ensure, open, newOpportunity, newGig, draw, mount, readPosting, isJobTag: (k) => TAGS.has(k), shows: (n) => !!(n && (['opportunity', 'gig'].includes(tv(n, 'jobCard')) || ['person', 'company', 'location', 'source'].includes(tv(n, 'jobRef')) || ['opportunities', 'pursuing', 'passed', 'history', 'gigs', 'people', 'companies', 'sources'].includes(tv(n, 'jobPart')))) };
+  window.MCJob = { ensure, open, newOpportunity, newGig, draw, mount, readPosting, isJobTag: (k) => TAGS.has(k), shows: (n) => !!(n && (['opportunity', 'gig'].includes(tv(n, 'jobCard')) || ['person', 'company', 'location', 'source'].includes(tv(n, 'jobRef')) || ['opportunities', 'pursuing', 'passed', 'history', 'gigs', 'people', 'companies', 'sources'].includes(tv(n, 'jobPart')) || has(n, 'jobGroup'))) };
 })();
