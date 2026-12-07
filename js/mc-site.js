@@ -60,7 +60,7 @@
       S().place(n.id, pid || bush.id);
     }
     for (const [p, info] of res.pages) if (info) { const seen = new Set([res.parent.get(p) != null ? id.get(res.parent.get(p)) : null]); for (const t of info.to) { const a = id.get(p), b = id.get(t); if (!a || !b || a === b || seen.has(b)) continue; seen.add(b); if (S().placesOf(b).some((x) => x.parent === a)) continue; M().connect(a, b, false, 'links to'); links++; if (seen.size > 40) break; } }
-    if (res.broken.length) holder(`Broken links (${res.broken.length})`, '⚠', `<ul>${res.broken.slice(0, 300).map(([a, b]) => `<li><b>${esc(a)}</b> → ${esc(b)} (not there)</li>`).join('')}</ul>`);
+    if (res.broken.length) holder(`Broken links (${res.broken.length})`, '⚠', `<ul>${res.broken.slice(0, 300).map(([a, b]) => `<li><b>${esc(a || '(start page)')}</b> → ${esc(b)} (not there)</li>`).join('')}</ul>`);
     if (res.outside.length) holder(`Links to other sites (${res.outside.length})`, '🔗', `<ul>${res.outside.map((u) => `<li><a href="${esc(u)}">${esc(u)}</a></li>`).join('')}</ul>`);
     S().saveTree();
     return { bush: bush.id, pages: id.size, links, broken: res.broken.length, orphans: res.orphans.length };
