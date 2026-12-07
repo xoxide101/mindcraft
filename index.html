@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MindCraft — your notes</title>
-<link rel="stylesheet" href="css/mindcraft.css?v=25">
+<link rel="stylesheet" href="css/mindcraft.css?v=27">
 </head>
 <body>
 <header class="mc-top">
@@ -46,17 +46,6 @@
         <button id="addTag" class="mc-chip mc-chip-add" title="Add a tag (a word to find and group notes by; name=value works too)">＋ tag</button>
         <span id="alsoIn" class="mc-also"></span>
         <span class="mc-grow"></span>
-        <div class="mc-views" role="tablist" aria-label="How to show this note">
-          <button data-view="page" role="tab" title="The note as a page you write in">Page</button>
-          <button data-view="cards" role="tab" title="The notes inside this one, as cards">Cards</button>
-          <button data-view="sort" role="tab" title="Sort: the 📥 Unsorted tray. The system suggests where each piece belongs and why; you preview, commit, and can always put it back">📥 Sort</button>
-          <button data-view="folders" role="tab" title="Folders, like Trilium or a file explorer: folders on the left, what is inside on the right">Folders</button>
-          <button data-view="tree" role="tab" title="This note’s tree, grown: roots at the bottom, leaves at the top, links as dashed lines">Tree</button>
-          <button data-view="forest" role="tab" title="Every tree and bush side by side: where a note lives in two of them, their branches touch">Forest</button>
-          <button data-view="graph" role="tab" title="Knowledge graph: every note a dot, every link a line; what is connected pulls together">Graph</button>
-          <button data-view="g3d" role="tab" title="3D: the forest as living trees you can walk around; links glow between them">3D</button>
-          <button data-view="library" role="tab" title="Library: each tree a bookcase, big branches its shelves, notes the books, a note with notes inside a boxed set">Library</button>
-        </div>
         <button id="histBtn" class="mc-ico" title="Earlier versions of this note">🕘</button>
       </div>
       <div id="viewPage" class="mc-view">
@@ -76,6 +65,13 @@
   </main>
 </div>
 
+<footer class="statusbar mc-status" id="statusbar">
+  <span id="sbWhere" class="sb-where" title="What you are looking at"></span>
+  <span class="mc-grow"></span>
+  <span id="sbZoom" class="sb-zoom" hidden><button data-sbz="out" title="Zoom out (−)">－</button><input type="range" min="12" max="300" value="100" title="Zoom (the mouse wheel works too)"><button data-sbz="in" title="Zoom in (+)">＋</button><span class="sb-pct" title="Zoom">100%</span><button data-sbz="fit" title="Show everything (0)">⤢</button></span>
+  <div class="mc-views sb-views" role="tablist" aria-label="How to show this note"><button data-view="page" role="tab" title="Page: the note as a page you write in">📄</button><button data-view="cards" role="tab" title="Cards: the notes inside this one, as cards">🃏</button><button data-view="sort" role="tab" title="Sort: the Unsorted tray. The system suggests where each piece belongs and why; you preview, commit, and can always put it back">📥</button><button data-view="folders" role="tab" title="Folders: folders on the left, what is inside on the right, like a file explorer">📁</button><button data-view="tree" role="tab" title="Tree: this note’s tree, grown: roots at the bottom, leaves at the top">🌳</button><button data-view="forest" role="tab" title="Forest: every tree and bush side by side; where they share a note, their branches touch">🌲</button><button data-view="graph" role="tab" title="Graph: every note a dot, every link a line; what is connected pulls together">🕸</button><button data-view="g3d" role="tab" title="3D: the forest as living trees you can walk around">🧊</button><button data-view="library" role="tab" title="Library: each tree a bookcase, notes with notes inside are binders, the rest books">📚</button></div>
+</footer>
+
 <div id="menu" class="mc-menu" role="menu" hidden></div>
 <div id="dialog" class="mc-dialog-back" hidden><div class="mc-dialog" role="dialog" aria-modal="true"></div></div>
 <div id="picker" class="mc-picker" hidden></div>
@@ -91,15 +87,15 @@
 <script src="js/mc-trilium.js?v=2"></script>
 <script src="js/mc-sample.js?v=7"></script>
 <script src="js/mc-style.js?v=6"></script>
-<script src="js/mc-grove.js?v=19"></script>
+<script src="js/mc-grove.js?v=20"></script>
 <script src="js/mc-peek.js?v=3"></script>
 <script src="js/mc-folders.js?v=2"></script>
 <script src="js/mc-sort.js?v=7"></script>
 <script src="js/mc-web.js?v=1"></script>
 <script src="js/mc-site.js?v=9"></script>
-<script src="js/mc-graph.js?v=4"></script>
+<script src="js/mc-graph.js?v=6"></script>
 <script src="js/mc-library.js?v=7"></script>
 <script src="js/mc-ribbon.js?v=7"></script>
-<script src="js/mindcraft.js?v=19"></script>
+<script src="js/mindcraft.js?v=20"></script>
 </body>
 </html>

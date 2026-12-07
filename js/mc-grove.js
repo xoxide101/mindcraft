@@ -25,7 +25,11 @@
     const gGround = el('g', {}, cam), gBound = el('g', {}, cam), gRoots = el('g', {}, cam), gEdges = el('g', {}, cam), gTouch = el('g', {}, cam), gRel = el('g', {}, cam), gTemp = el('g', {}, cam), gLinks = el('g', {}, cam), gNodes = el('g', {}, cam);
     const tools = document.createElement('div'); tools.className = 'mc-grove-tools';
     tools.innerHTML = `<button data-z="in" title="Zoom in (+)">＋</button><button data-z="out" title="Zoom out (−)">－</button><button data-z="fit" title="Show everything (0)">⤢ All</button><button data-z="me" title="Fly to the selected note (F)">◎</button><input class="zoom" type="range" min="12" max="300" value="100" title="Zoom (wheel or + −)"><span class="pct" title="Zoom">100%</span><span class="sep"></span><button data-z="more" title="Unfold one more level everywhere">⊕ Unfold</button><button data-z="less" title="Fold back to the first levels">⊖ Fold</button><span class="sep"></span><button data-z="focusmenu" title="Focus: show one tree, bush or branch alone (B: the picked branch, T: its tree)">🔍 Focus ▾</button><span class="focus" hidden></span><input class="find" type="search" placeholder="Find in the forest…" title="Lights up every note that matches, even folded ones; Enter flies to the next"><span class="hits"></span>`;
-    const treesBar = document.createElement('div'); treesBar.className = 'mc-grove-trees'; wrap.append(treesBar);
+    // the trees and bushes: a panel on the right that folds away (open or shut is remembered)
+    const legend = document.createElement('div'); legend.className = 'mc-legend-panel' + (localStorage.getItem('mindcraft-legend-trees') === 'open' ? '' : ' shut');
+    legend.innerHTML = '<button class="lp-head" title="The trees and bushes: click a name to fly to it, 🔍 to see it alone. Click here to show or hide the list">🌳 Trees and bushes <b class="lp-arrow">▾</b></button>';
+    legend.querySelector('.lp-head').addEventListener('click', () => { legend.classList.toggle('shut'); localStorage.setItem('mindcraft-legend-trees', legend.classList.contains('shut') ? 'shut' : 'open'); });
+    const treesBar = document.createElement('div'); treesBar.className = 'mc-grove-trees'; legend.append(treesBar); wrap.append(legend);
     const chooser = document.createElement('div'); chooser.className = 'mc-grove-card mc-grove-choose'; chooser.hidden = true; wrap.append(chooser);
     wrap.append(tools);
     const focusEl = tools.querySelector('.focus');

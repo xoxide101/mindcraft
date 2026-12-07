@@ -280,6 +280,7 @@
     $('#title').value = n.title || '';
     drawCrumbs(); drawMeta();
     for (const v of document.querySelectorAll('.mc-views button')) v.classList.toggle('on', v.dataset.view === view);
+    setTimeout(drawStatus, 0);
     const wide = ['tree', 'forest', 'folders', 'sort', 'graph', 'g3d', 'library'].includes(view);
     document.body.classList.toggle('mc-wide', wide);
     $('#viewPage').hidden = view !== 'page'; $('#viewCards').hidden = view !== 'cards'; $('#viewMap').hidden = !(view === 'tree' || view === 'forest');
@@ -315,6 +316,38 @@
   $('#title').addEventListener('input', () => { const n = note(cur.note); n.title = $('#title').value; S.saveNote(n); clearTimeout(drawTree.t); drawTree.t = setTimeout(drawTree, 250); });
   $('#title').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); editor?.focus(); } });
   for (const v of document.querySelectorAll('.mc-views button')) v.addEventListener('click', () => { flushEdit(); if (v.dataset.view !== view) remember(); view = v.dataset.view; saveUi(); drawPage(); });
+
+  // ---------------------------------------------------------------- the status bar: the same things in the same place in every view
+  // left: what you are looking at; right: the zoom of the view that has one (its own buttons, driven from here), then the views
+  const VIEWNAME = { page: 'Page', cards: 'Cards', sort: 'Sort', folders: 'Folders', tree: 'Tree', forest: 'Forest', graph: 'Graph', g3d: '3D', library: 'Library' };
+  let sbSrc = null, sbObs = null;
+  function zoomSource() {
+    const q = (root, s) => root && root.querySelector(s);
+    if (view === 'tree' || view === 'forest') { const r = $('#viewMap'); return { in: q(r, '[data-z=in]'), out: q(r, '[data-z=out]'), fit: q(r, '[data-z=fit]'), range: q(r, 'input.zoom'), pct: q(r, '.mc-grove-tools .pct') }; }
+    if (view === 'g3d') { const r = $('#viewGraph'); return { in: q(r, '[data-nav=in]'), out: q(r, '[data-nav=out]'), fit: q(r, '[data-a=fit]') }; }
+    if (view === 'graph') { const r = $('#viewGraph'); return { fit: q(r, '[data-a=fit]') }; }
+    return null;
+  }
+  function drawStatus() {
+    const n = note(cur.note); const all = [...S.notes.values()].filter((x) => !x.trashed).length;
+    const words = n ? ((n.html || '').replace(/<[^>]+>/g, ' ').trim().split(/\s+/).filter(Boolean).length) : 0;
+    const inside = n ? S.kidsOf(n.id).length : 0;
+    const what = view === 'page' ? `${words.toLocaleString()} word${words === 1 ? '' : 's'}${inside ? ` · ${inside} inside` : ''}`
+      : view === 'forest' || view === 'g3d' || view === 'library' ? `${topOrder().length} trees and bushes · ${all.toLocaleString()} notes`
+      : `${inside} inside · ${all.toLocaleString()} notes in all`;
+    $('#sbWhere').textContent = `${VIEWNAME[view] || view} · ${n ? (n.title || 'Untitled') : ''} · ${what}`;
+    // the zoom: the view's own controls, worked from here (they stay where the view wires them, just out of sight)
+    const src = zoomSource(); const z = $('#sbZoom'); sbSrc = src; if (sbObs) { sbObs.disconnect(); sbObs = null; }
+    z.hidden = !src;
+    if (!src) return;
+    for (const k of ['in', 'out', 'fit']) z.querySelector(`[data-sbz=${k}]`).hidden = !src[k];
+    z.querySelector('input').hidden = !src.range; z.querySelector('.sb-pct').hidden = !src.pct;
+    const mirror = () => { if (src.pct) z.querySelector('.sb-pct').textContent = src.pct.textContent; if (src.range) z.querySelector('input').value = src.range.value; };
+    mirror(); if (src.pct) { sbObs = new MutationObserver(mirror); sbObs.observe(src.pct, { childList: true, characterData: true, subtree: true }); }
+  }
+  $('#sbZoom').addEventListener('click', (e) => { const b = e.target.closest('[data-sbz]'); if (!b || !sbSrc) return; const t = sbSrc[b.dataset.sbz]; if (t) t.click(); });
+  $('#sbZoom input').addEventListener('input', (e) => { if (!sbSrc || !sbSrc.range) return; sbSrc.range.value = e.target.value; sbSrc.range.dispatchEvent(new Event('input', { bubbles: true })); });
+  S.on && S.on(() => { clearTimeout(drawStatus.t); drawStatus.t = setTimeout(drawStatus, 400); });
 
   // ------------------------------------------------------------------ the page: Craft editor + [[links]]
   function makeEditor() {
