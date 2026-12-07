@@ -52,41 +52,73 @@
     }
     const move = (boxes, dx, dy) => boxes.map((b) => ({ x0: b.x0 + dx, x1: b.x1 + dx, y0: b.y0 + dy, y1: b.y1 + dy }));
     // shape(n): place n's subtree relative to n at (0,0); sets kid.dx/dy (relative to the parent); returns its boxes
+    // Growing up the trunk: when what grows from a note would make it wider than its share of the screen, the rest
+    // attaches higher up its trunk in tiers, half to the left and half to the right of a clear trunk, like a real
+    // tree. So a tree takes the shape of the room it has (tall when the screen holds many trees, wide when few).
+    let aspect = 1;   // wanted width : height of one tree, set by layout() from the screen and the number of trees
+    const TRUNK = 30;
     function shape(n) {
       const me = { x0: -n.w / 2, x1: n.w / 2, y0: -H / 2, y1: H / 2 };
+      n.attach = 0;
       if (!n.kids.length) { n.size = 1; return [me]; }
       const branches = n.kids.filter((k) => k.kids.length), leaves = n.kids.filter((k) => !k.kids.length);
-      const units = [];   // { anchor x (relative), boxes }
+      n.size = 1 + branches.reduce((a, k) => a + 0, 0);
+      const units = [];
       for (const k of n.kids) {
-        if (!k.kids.length && leaves.length > 3) continue;   // these go in the bunch
-        const kb = shape(k); const lift = k.kids.length ? 70 + 16 * Math.log2(1 + k.size) : 62;
-        k.dy = -lift; units.push({ nodes: [k], boxes: move(kb, 0, -lift) });
+        if (!k.kids.length && leaves.length > 2) continue;   // these go in the bunch
+        const kb = shape(k); const lift = k.kids.length ? 64 + 14 * Math.log2(1 + k.size) : 58;
+        k.dy = -lift; units.push({ nodes: [k], boxes: move(kb, 0, -lift), weight: k.size });
       }
       n.size = 1 + branches.reduce((a, k) => a + k.size, 0) + leaves.length;
-      if (leaves.length > 3) {   // a bunch: up to 5 rows per column, columns side by side, rising from the note
-        const rows = Math.min(5, Math.ceil(Math.sqrt(leaves.length * 1.6))); const colW = Math.max(...leaves.map((l) => l.w)) + 10;
+      if (leaves.length > 2) {   // a bunch: leaves held close, taller than wide
+        const rows = Math.max(2, Math.min(8, Math.ceil(Math.sqrt(leaves.length / Math.max(0.35, aspect))))); const colW = Math.max(...leaves.map((l) => l.w)) + 10;
         const cols = Math.ceil(leaves.length / rows); const boxes = [];
-        leaves.forEach((l, i) => { const c = Math.floor(i / rows), r = i % rows; l.dx = (c - (cols - 1) / 2) * colW; l.dy = -(58 + r * (H + 8)); l.bunch = true; l.size = 1; boxes.push({ x0: l.dx - l.w / 2, x1: l.dx + l.w / 2, y0: l.dy - H / 2, y1: l.dy + H / 2 }); });
-        // the bunch sits in the middle of the branches, where it reads as "what this note holds"
-        units.splice(Math.floor(units.length / 2), 0, { nodes: leaves, boxes: move(boxes, 0, 0), bunch: true });
+        leaves.forEach((l, i) => { const c = Math.floor(i / rows), r = i % rows; l.dx = (c - (cols - 1) / 2) * colW; l.dy = -(56 + r * (H + 8)); l.bunch = true; l.size = 1; boxes.push({ x0: l.dx - l.w / 2, x1: l.dx + l.w / 2, y0: l.dy - H / 2, y1: l.dy + H / 2 }); });
+        units.splice(Math.floor(units.length / 2), 0, { nodes: leaves, boxes, bunch: true, weight: leaves.length });
       }
-      // pack the units left to right against each other's outline
-      const placed = []; let lastAnchor = -Infinity;
-      for (const u of units) {
-        const anchor = u.bunch ? 0 : 0; const minShift = placed.length ? lastAnchor + 40 - anchor : 0;
-        const sh = placed.length ? shiftFor(placed, u.boxes, GAP, minShift) : 0;
-        u.shift = sh; for (const b of move(u.boxes, sh, 0)) placed.push(b); lastAnchor = sh;
-      }
-      // the note stands over the middle of what grows from it
-      const mid = units.length ? (units[0].shift + units[units.length - 1].shift) / 2 : 0;
-      for (const u of units) for (const k of u.nodes) k.dx = (k.bunch ? k.dx : 0) + u.shift - mid;
-      return [me, ...move(placed, -mid, 0)];
+      const span = (u) => { let a = Infinity, b = -Infinity, t = 0; for (const x of u.boxes) { a = Math.min(a, x.x0); b = Math.max(b, x.x1); t = Math.min(t, x.y0); } return { w: b - a, h: -t }; };
+      for (const u of units) Object.assign(u, span(u));
+      // how wide may this note's crown be? its share of the area, shaped to the wanted aspect
+      const area = units.reduce((a, u) => a + u.w * u.h, 0);
+      const maxW = Math.max(n.w, ...units.map((u) => u.w), Math.sqrt(area * aspect) * 1.15);
+      // fill tiers: each tier as wide as allowed; heavier branches low on the trunk, lighter ones higher up
+      const order = units.length > 2 ? [...units].sort((a, b) => b.weight - a.weight) : units;
+      const tiers = []; let row = [], w = 0;
+      for (const u of order) { if (row.length && w + u.w + GAP > maxW) { tiers.push(row); row = []; w = 0; } row.push(u); w += u.w + GAP; }
+      if (row.length) tiers.push(row);
+      const all = [me]; let floor = 0;   // floor: the top of everything placed so far (negative = higher)
+      tiers.forEach((tier, t) => {
+        // the tier's base: the first sits on the note, the next ones above what is already there
+        const base = t === 0 ? 0 : floor - 26;
+        // split the tier around a clear trunk: left half, trunk, right half
+        const half = Math.ceil(tier.length / 2); const left = tier.slice(0, half), right = tier.slice(half);
+        const packSide = (side, dir) => {
+          const placed = []; let edge = (t === 0 && tiers.length === 1 && !right.length) ? null : TRUNK / 2;
+          for (const u of side) {
+            const b = move(u.boxes, 0, base);
+            let sh;
+            if (edge === null) { const x0 = Math.min(...b.map((x) => x.x0)), x1 = Math.max(...b.map((x) => x.x1)); sh = -(x0 + x1) / 2; edge = 0; }
+            else if (dir > 0) { const x0 = Math.min(...b.map((x) => x.x0)); sh = placed.length ? shiftFor(placed, b, GAP, -Infinity) : edge - x0; sh = Math.max(sh, edge - x0); }
+            else { const x1 = Math.max(...b.map((x) => x.x1)); const mirrored = placed.map((x) => ({ ...x, x0: -x.x1, x1: -x.x0 })); const mb = b.map((x) => ({ ...x, x0: -x.x1, x1: -x.x0 })); let m = placed.length ? shiftFor(mirrored, mb, GAP, -Infinity) : edge + x1; m = Math.max(m, edge + x1); sh = -m; }
+            u.shift = sh; u.base = base; for (const x of move(b, sh, 0)) placed.push(x);
+          }
+          return placed;
+        };
+        // one lone tier with a single unit: straight up the middle
+        const placedL = packSide(left, -1), placedR = packSide(right, +1);
+        // with no right side, put the left side's middle over the trunk
+        if (!right.length && tiers.length === 1) { const x0 = Math.min(...placedL.map((x) => x.x0)), x1 = Math.max(...placedL.map((x) => x.x1)); const c = (x0 + x1) / 2; for (const u of left) u.shift -= c; for (const x of placedL) { x.x0 -= c; x.x1 -= c; } }
+        for (const u of tier) for (const k of u.nodes) { k.dx = (k.bunch ? k.dx : 0) + u.shift; k.dy += u.base; k.attach = t === 0 ? 0 : base + 10; }
+        for (const x of [...placedL, ...placedR]) { all.push(x); floor = Math.min(floor, x.y0); }
+      });
+      return all;
     }
     function layout() {
       nodes = []; byKey = new Map();
       const tops = ctx.tops(mode, focusId);
       const width = (t) => Math.max(120, Math.min(260, t.length * 7.4 + 54));
-      const trees = [];
+      const trees = []; const vv = view();
+      aspect = Math.max(0.45, Math.min(2.2, (vv.w / Math.max(1, vv.h - 60)) / Math.max(1, mode === 'forest' ? Math.sqrt(tops.length) * 1.3 : 0.8)));
       for (const top of tops) {
         const seen = new Set(); const before = nodes.length;
         const build = (bid, id, depth, parent) => {
@@ -105,17 +137,38 @@
       const v = view(); const sw = Math.max(v.w, (screen && screen.width) || 0, 1280), shh = Math.max(v.h, (screen && screen.height) || 0, 800); const maxW = sw * 4, maxH = shh * 4 - 80;   // 4 × the screen
       let cap = Infinity; const total = (c) => trees.reduce((a, t) => a + Math.min(t.w, c), 0) + GAP_TREES * (trees.length - 1);
       if (mode === 'forest' && total(Infinity) > maxW) { let lo = 100, hi = Math.max(...trees.map((t) => t.w)); for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; total(m) > maxW ? (hi = m) : (lo = m); } cap = lo; }
-      const placed = []; let lastX = -Infinity;
-      for (const t of trees) {
-        const sc = Math.min(1, cap / t.w, maxH / t.h); t.root.s = sc;
-        const rootY = -(H / 2 + 8) * sc;
-        const boxes = t.boxes.map((b) => ({ x0: b.x0 * sc, x1: b.x1 * sc, y0: b.y0 * sc + rootY, y1: b.y1 * sc + rootY }));
-        const sh = placed.length ? shiftFor(placed, boxes, GAP_TREES, lastX + 60) : 0; lastX = sh;
-        for (const b of boxes) placed.push({ ...b, x0: b.x0 + sh, x1: b.x1 + sh });
-        const walk = (n, x, y) => { n.x = x; n.y = y; n.s = sc; for (const k of n.kids) walk(k, x + k.dx * sc, y + k.dy * sc); };
-        walk(t.root, sh, rootY);
+      // Planting: the ground moves to the tree. Each tree gets its own patch of ground, at whatever height lets it sit
+      // highest in the forest without touching another tree's outline, so small trees fill the gaps between big ones and
+      // the forest takes the shape of the screen. Trees are planted in order, left to right, then on down.
+      const scaled = trees.map((t) => {
+        const sc = Math.min(1, cap / t.w, maxH / t.h); t.root.s = sc; t.sc = sc;
+        t.rb = t.boxes.map((b) => ({ x0: b.x0 * sc, x1: b.x1 * sc, y0: b.y0 * sc - (H / 2 + 10) * sc, y1: b.y1 * sc - (H / 2 + 10) * sc }));
+        const x0 = Math.min(...t.rb.map((b) => b.x0)); t.rb = t.rb.map((b) => ({ ...b, x0: b.x0 - x0, x1: b.x1 - x0 })); t.rootX = -x0;
+        t.W = Math.max(...t.rb.map((b) => b.x1)); t.top = Math.min(...t.rb.map((b) => b.y0));
+        t.rb.push({ x0: -10, x1: t.W + 10, y0: 0, y1: 16 });   // its patch of ground
+        return t;
+      });
+      const totalArea = scaled.reduce((a, t) => a + (t.W + GAP_TREES) * (-t.top + 40), 0);
+      const fieldW = mode === 'forest' ? Math.max(...scaled.map((t) => t.W), Math.sqrt(totalArea * (vv.w / Math.max(1, vv.h - 40))) * 1.05) : Infinity;
+      const placed = [], grounds = [];
+      const hit = (a, b) => a.x0 < b.x1 + GAP_TREES / 2 && b.x0 < a.x1 + GAP_TREES / 2 && a.y0 < b.y1 + 24 && b.y0 < a.y1 + 24;
+      for (const t of scaled) {
+        // candidate places: the left edge, and just right of every patch already planted
+        const xs = [0, ...grounds.map((g) => g.x1 + GAP_TREES)].filter((x) => x + t.W <= fieldW || x === 0);
+        let best = null;
+        for (const x of xs) {
+          let g = -t.top, moved = true, guard = 0;   // start with the tree's top at the very top, push down until it fits
+          while (moved && guard++ < 400) { moved = false; for (const b of t.rb) { const bb = { x0: b.x0 + x, x1: b.x1 + x, y0: b.y0 + g, y1: b.y1 + g }; for (const p of placed) if (hit(bb, p)) { g = p.y1 + 24 - b.y0 + 0.5; moved = true; break; } if (moved) break; } }
+          if (!best || g < best.g - 1 || (Math.abs(g - best.g) <= 1 && x < best.x)) best = { x, g };
+        }
+        for (const b of t.rb) placed.push({ x0: b.x0 + best.x, x1: b.x1 + best.x, y0: b.y0 + best.g, y1: b.y1 + best.g });
+        grounds.push({ x0: best.x - 10, x1: best.x + t.W + 10, y: best.g, tree: t.root });
+        t.root.groundY = best.g;
+        const sc = t.sc; const walk = (n, x, y) => { n.x = x; n.y = y; n.s = sc; for (const k of n.kids) walk(k, x + k.dx * sc, y + k.dy * sc); };
+        walk(t.root, best.x + t.rootX, best.g - (H / 2 + 10) * sc);
       }
-      return { w: Math.max(1, ...placed.map((b) => b.x1)), h: Math.max(1, ...nodes.map((n) => -n.y)) + 60 };
+      layout.grounds = grounds;
+      return { w: Math.max(1, ...placed.map((b) => b.x1)), h: Math.max(1, ...placed.map((b) => b.y1)) };
     }
 
     // ---------------------------------------------------------------- drawing
@@ -124,8 +177,7 @@
       const old = new Map(nodes.map((n) => [n.key, { x: n.x, y: n.y }]));
       size = layout();
       gGround.innerHTML = gRoots.innerHTML = gEdges.innerHTML = gTouch.innerHTML = gLinks.innerHTML = gNodes.innerHTML = '';
-      el('rect', { x: -4000, y: 0, width: size.w + 8000, height: 4000, class: 'ground' }, gGround);
-      el('line', { x1: -4000, y1: 0, x2: size.w + 4000, y2: 0, class: 'ground-line' }, gGround);
+      for (const g of layout.grounds || []) { el('rect', { x: g.x0, y: g.y - 2, width: g.x1 - g.x0, height: 18, rx: 9, class: 'ground' }, gGround); el('path', { d: `M${g.x0 + 6},${g.y} Q${(g.x0 + g.x1) / 2},${g.y - 7} ${g.x1 - 6},${g.y}`, class: 'ground-line' }, gGround); }
       for (const n of nodes) {
         if (n.parent) n.edge = el('path', { class: 'br' + (n.bunch ? ' twig' : ''), 'stroke-width': (n.bunch ? 1.3 : Math.min(11, 1.6 + 2.2 * Math.log2(1 + (n.size || 1)))) * n.s, 'data-k': n.key }, gEdges);
         else n.trunk = el('path', { class: 'trunk' }, gEdges);
@@ -166,11 +218,11 @@
     function place() {
       for (const n of nodes) {
         n.g.setAttribute('transform', `translate(${n.cx},${n.cy}) scale(${n.s})`);
-        if (n.edge) { const p = n.parent; const y0 = p.cy - (NODE_H / 2) * p.s, y1 = n.cy + (NODE_H / 2) * n.s; n.edge.setAttribute('d', `M${p.cx},${y0} C${p.cx},${(y0 + y1) / 2} ${n.cx},${(y0 + y1) / 2 + 10} ${n.cx},${y1}`); }
-        if (n.trunk) { n.trunk.setAttribute('d', `M${n.cx},${n.cy + (NODE_H / 2) * n.s} L${n.cx},0`); n.trunk.setAttribute('stroke-width', 12 * n.s); }
+        if (n.edge) { const p = n.parent; const y0 = p.cy - (NODE_H / 2) * p.s, y1 = n.cy + (NODE_H / 2) * n.s; if (n.attach) { const ay = p.cy + n.attach * p.s; n.edge.setAttribute('d', `M${p.cx},${y0} L${p.cx},${ay} C${p.cx},${(ay + y1) / 2} ${n.cx},${(ay + y1) / 2 + 8} ${n.cx},${y1}`); } else n.edge.setAttribute('d', `M${p.cx},${y0} C${p.cx},${(y0 + y1) / 2} ${n.cx},${(y0 + y1) / 2 + 10} ${n.cx},${y1}`); }
+        if (n.trunk) { n.trunk.setAttribute('d', `M${n.cx},${n.cy + (NODE_H / 2) * n.s} L${n.cx},${n.groundY ?? 0}`); n.trunk.setAttribute('stroke-width', 12 * n.s); }
       }
       for (const p of gTouch.children) { const [a, b] = p._ab; const top = Math.min(a.cy, b.cy) - 60 - Math.abs(a.cx - b.cx) * 0.08; p.setAttribute('d', `M${a.cx},${a.cy - (NODE_H / 2) * a.s} C${a.cx},${top} ${b.cx},${top} ${b.cx},${b.cy - (NODE_H / 2) * b.s}`); }
-      for (const p of gRoots.children) { const [a, b] = p._ab; const d = 26 + Math.abs(a.cx - b.cx) * 0.06; p.setAttribute('d', `M${a.cx},4 C${a.cx},${d} ${b.cx},${d} ${b.cx},4`); }
+      for (const p of gRoots.children) { const [a, b] = p._ab; const ga = (a.groundY ?? 0) + 6, gb = (b.groundY ?? 0) + 6; const d = Math.max(ga, gb) + 26 + Math.abs(a.cx - b.cx) * 0.05; p.setAttribute('d', `M${a.cx},${ga} C${a.cx},${d} ${b.cx},${d} ${b.cx},${gb}`); }
       for (const p of gRel.children) { const [a, b] = p._ab; const e = edgePts(a, b); const mx = (e.x1 + e.x2) / 2, my = (e.y1 + e.y2) / 2 - Math.min(80, Math.abs(e.x2 - e.x1) * 0.15) - 20; p.setAttribute('d', `M${e.x1},${e.y1} Q${mx},${my} ${e.x2},${e.y2}`); }
       for (const p of gLinks.children) { const [a, b] = p._ab; p.setAttribute('d', `M${a.cx},${a.cy} Q${(a.cx + b.cx) / 2},${Math.min(a.cy, b.cy) - 50} ${b.cx},${b.cy}`); }
     }
@@ -195,10 +247,14 @@
     function fit(ms, list) {
       list = list || nodes; if (!list.length) return; const { w, h } = view();
       const xs = list.map((n) => n.x), ys = list.map((n) => n.y);
-      const x0 = Math.min(...xs) - 120, x1 = Math.max(...xs) + 120, y0 = Math.min(...ys) - 60, y1 = 50;
-      const k = Math.max(0.15, Math.min(1.3, Math.min(w / (x1 - x0), h / (y1 - y0))));
+      const x0 = Math.min(...xs) - 120, x1 = Math.max(...xs) + 120, y0 = Math.min(...ys) - 60, y1 = Math.max(...list.map((n) => n.root && n.root.groundY != null ? n.root.groundY + 30 : n.y + 50));
+      // room for the toolbar above and the tree buttons below (measured: the buttons wrap on narrow screens)
+      const wr = wrap.getBoundingClientRect();
+      const TOP = Math.max(20, tools.getBoundingClientRect().bottom - wr.top + 8);
+      const BOTTOM = Math.max(20, treesBar.offsetHeight ? wr.bottom - treesBar.getBoundingClientRect().top + 8 : 20);
+      const k = Math.max(0.15, Math.min(1.3, Math.min(w / (x1 - x0), (h - TOP - BOTTOM) / (y1 - y0))));
       // the ground sits near the bottom edge when everything fits, so the trees get the room
-      const t = { k, x: w / 2 - ((x0 + x1) / 2) * k, y: (y1 - y0) * k < h - 20 ? h - 34 - 10 * k : h / 2 - ((y0 + y1) / 2) * k };
+      const t = { k, x: w / 2 - ((x0 + x1) / 2) * k, y: TOP + (h - TOP - BOTTOM) / 2 - ((y0 + y1) / 2) * k };
       ms === 0 ? ((camera = t), applyCam()) : flyTo(t, ms);
     }
     function flyToNode(n, k) { const { w, h } = view(); k = k || Math.max(camera.k, 1.1 / (n.s || 1)); flyTo({ k, x: w / 2 - n.x * k, y: h / 2 - n.y * k }); }
