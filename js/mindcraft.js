@@ -297,7 +297,7 @@
   function makeEditor() {
     editor = CraftEditor.mount($('#editor'), { groups: ['style', 'font', 'paragraph', 'insert', 'history'], html: '', changed: onEdit, toast, ask: (title, text, o) => new Promise((res) => ask(title, (o && o.input && o.input.value) || '', res)) });
     editor.ed.addEventListener('input', linkTyping);
-    editor.ed.addEventListener('click', (e) => { const a = e.target.closest('a[href^="#n="]'); if (a) { e.preventDefault(); openNote(a.getAttribute('href').slice(3)); } });
+    editor.ed.addEventListener('click', (e) => { const a = e.target.closest('a[href^="#n="]'); if (a) { e.preventDefault(); const id = a.getAttribute('href').slice(3); if (e.ctrlKey || e.metaKey) openNote(id); else (window.MCPeek ? MCPeek.show(id) : openNote(id)); } });
     editor.ed.addEventListener('blur', flushEdit);
   }
   function onEdit() { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(flushEdit, 900); }
@@ -326,14 +326,15 @@
     $('#backlinks').innerHTML = back.length ? back.map((x) => `<a class="it" data-n="${x.id}">↩ ${esc(x.title || 'Untitled')}</a>`).join('') : '<div class="none">No other note links here yet. In any note, type [[ to link.</div>';
   }
   $('#children').addEventListener('click', (e) => { const a = e.target.closest('[data-b],[data-new]'); if (!a) return; if (a.dataset.new) newNoteIn(cur.note); else openBranch(a.dataset.b); });
-  $('#backlinks').addEventListener('click', (e) => { const a = e.target.closest('[data-n]'); if (a) openNote(a.dataset.n); });
+  $('#backlinks').addEventListener('click', (e) => { const a = e.target.closest('[data-n]'); if (a) (window.MCPeek ? MCPeek.show(a.dataset.n) : openNote(a.dataset.n)); });
 
   // ------------------------------------------------------------------ cards
   function drawCards() {
     const kids = S.kidsOf(cur.note);
     $('#viewCards').innerHTML = kids.map((b) => { const n = note(b.note); return `<div class="mc-card" data-b="${b.id}" title="Open ${esc(n.title)}"><b>${iconOf(n, b)} ${esc(n.title || 'Untitled')}</b><p>${esc(textOf(n.html).slice(0, 260))}</p><small>${S.kidsOf(n.id).length ? S.kidsOf(n.id).length + ' inside · ' : ''}${new Date(n.modified).toLocaleDateString()}</small></div>`; }).join('') + `<div class="mc-card add" data-new="1" title="A new note inside this one">＋ New card</div>`;
   }
-  $('#viewCards').addEventListener('click', (e) => { const c = e.target.closest('.mc-card'); if (!c) return; if (c.dataset.new) newNoteIn(cur.note); else openBranch(c.dataset.b); });
+  $('#viewCards').addEventListener('click', (e) => { const c = e.target.closest('.mc-card'); if (!c) return; if (c.dataset.new) newNoteIn(cur.note); else { const b = S.branches.get(c.dataset.b); (window.MCPeek ? MCPeek.show(b.note) : openNote(b.note)); } });
+  $('#viewCards').addEventListener('dblclick', (e) => { const c = e.target.closest('.mc-card[data-b]'); if (c) openBranch(c.dataset.b); });
 
   // ------------------------------------------------------------------ the grown tree and the forest (js/mc-grove.js)
   let grove = null;
@@ -378,6 +379,7 @@
       alsoPut: (id, toId) => { if (S.kidsOf(toId).some((b) => b.note === id)) return toast('It is already there.'); S.place(id, toId); drawTree(); toast(`Now also in “${titleOf(toId)}”${inBush(S.placesOf(id)[0]) ? ' (grafted: still in the bush too)' : ''}.`); },
       open: (bid) => { view = 'page'; openBranch(bid); },
       actions: (bid, id) => [
+        ['👁 Peek', () => window.MCPeek && MCPeek.show(id), 'See it in a window over the forest, without leaving it'],
         ['📄 Open', () => { view = 'page'; openBranch(bid); }, 'Open it as a page to read and write'],
         ['＋ Note inside', () => ask('A new note inside “' + titleOf(id) + '”', '', (t) => { if (!t) return; const nn = S.newNote({ title: t }); S.place(nn.id, id); drawTree(); grove.refresh(); })],
         ['✏️ Rename', () => ask('Rename', titleOf(id), (t) => { if (t == null) return; const n = note(id); n.title = t; S.saveNote(n); drawTree(); grove.refresh(); })],
@@ -466,7 +468,8 @@
   }
   $('#q').addEventListener('input', () => search($('#q').value));
   $('#q').addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#q').value = ''; search(''); } if (e.key === 'Enter') { const h = $('#results .mc-hit'); if (h) openNote(h.dataset.n); } });
-  $('#results').addEventListener('click', (e) => { const h = e.target.closest('.mc-hit'); if (h) openNote(h.dataset.n); });
+  $('#results').addEventListener('click', (e) => { const h = e.target.closest('.mc-hit'); if (!h) return; if (e.ctrlKey || e.metaKey) openNote(h.dataset.n); else (window.MCPeek ? MCPeek.show(h.dataset.n) : openNote(h.dataset.n)); });
+  $('#results').addEventListener('dblclick', (e) => { const h = e.target.closest('.mc-hit'); if (h) openNote(h.dataset.n); });
 
   // ------------------------------------------------------------------ menus, pickers, dialogs
   function menuAtXY(x, y, items) {
@@ -542,8 +545,9 @@
     ['🌳 Plant a tree…', () => menuAt(e.currentTarget, PLANT())],
     ['🗑 Trash', showTrash],
     null,
-    ['🧪 Fill with a sample forest', () => { MCSample.plant(S); expanded.clear(); for (const b of S.kidsOf('root')) expanded.add(b.id); view = 'forest'; const me = myTree(); const mb = me && S.placesOf(me.id)[0]; if (mb) openBranch(mb.id); else refresh(); toast('A sample forest is planted: made-up notes to try things on. Put them in Trash when you are done.', 6000); }, 'Made-up notes to see how MindCraft looks and works: a tree with a journal, a tree grown from its roots, a second person, a family colony and a bush'],
+    ['🧪 Fill with a sample forest', () => plantSample(), 'Made-up notes to see how MindCraft looks and works: a tree with a journal, a tree grown from its roots, a second person, a family colony and a bush'],
   ]));
+  function plantSample() { MCSample.plant(S); expanded.clear(); for (const b of S.kidsOf('root')) expanded.add(b.id); view = 'forest'; const me = myTree(); const mb = me && S.placesOf(me.id)[0]; if (mb) openBranch(mb.id); else refresh(); toast('A sample forest is planted: made-up notes to try things on. Put them in Trash when you are done.', 6000); }
   const pickImport = () => $('#importFile').click();
   $('#emptyImport').addEventListener('click', pickImport);
   $('#importFile').addEventListener('change', async (e) => {
@@ -612,6 +616,22 @@
     if (b && note(b.note) && !note(b.note).trashed) openBranch(b.id);
     else { const me = myTree(); const mb = me && S.placesOf(me.id)[0]; if (mb) { view = 'forest'; openBranch(mb.id); } else { drawTree(); showStart(); } }
     if (location.hash === '#receive' && window.opener) window.opener.postMessage({ type: 'mindcraft-ready' }, '*');   // only says “ready”, nothing else
-    window.MindCraft = { open: openNote, today, search: (q) => { $('#q').value = q; search(q); }, store: S, addTree, plantBush, sproutFrom, view: (v) => { view = v; drawPage(); } };
+    window.MindCraft = { open: openNote, today, search: (q) => { $('#q').value = q; search(q); }, store: S, addTree, plantBush, sproutFrom, view: (v) => { flushEdit(); view = v; saveUi(); drawPage(); } };
+    // the command layer the ribbon, the peek windows (and an AI) use: every button is one of these
+    Object.assign(window.MindCraft, {
+      cur: () => ({ ...cur, view }), openBranch, newNoteIn, newBelow: () => { const b = S.branches.get(cur.branch); if (!b || b.parent === 'root') return newNoteIn(cur.note); const nn = S.newNote({ title: '' }); const nb = S.place(nn.id, b.parent, b.pos + 1); S.saveTree(); view = 'page'; openBranch(nb.id, { focusTitle: true }); },
+      rename: (id) => ask('Rename', titleOf(id), (t) => { if (t == null) return; const n = note(id); n.title = t; S.saveNote(n); refresh(); }),
+      moveTo: (bid) => { const b = S.branches.get(bid); if (!b) return; pickNote('Move this note to…', (to) => { if (S.isInside(to, b.note) || to === b.note) return toast('Not inside itself.'); b.parent = to; b.pos = 99999; S.saveTree(); refresh(); }); },
+      alsoPut: (id) => pickNote('Also put this note in… (it stays here too)', (to) => { if (S.isInside(to, id)) return toast('Not inside itself.'); S.place(id, to); toast(`Now also in “${titleOf(to)}”.`); refresh(); }),
+      graft: (id) => graft(note(id)), inBush: (bid) => inBush(S.branches.get(bid)), branchToTree, trash: trashNote, showTrash, showHistory,
+      addTag: () => $('#addTag').click(), pickImport, exportTrilium, backup: () => download(new Blob([JSON.stringify(MCTrilium.backup())], { type: 'application/json' }), `mindcraft-backup-${new Date().toISOString().slice(0, 10)}.json`),
+      sample: plantSample, pickNote, ask, toast, connect, unlink, relLinks, titleOf, iconOf: (id) => iconOf(note(id) || {}, null), textOf, esc,
+      isTree: (id) => isTree(note(id)), isBush: (id) => isBush(note(id)), myTree, refresh, drawTree, flushEdit,
+      editor: () => editor, linkPicker: () => { if (view !== 'page' || !editor) return toast('Open a page to put a link in it.'); editor.focus(); document.execCommand('insertText', false, '[['); },
+      checklist: () => { if (view !== 'page' || !editor) return toast('Open a page first.'); editor.focus(); document.execCommand('insertHTML', false, '<ul class="todo-list"><li><label class="todo-list__label"><input type="checkbox"> </label></li></ul>'); onEdit(); },
+      stamp: () => { if (view !== 'page' || !editor) return toast('Open a page first.'); editor.focus(); document.execCommand('insertText', false, new Date().toLocaleString() + ' '); onEdit(); },
+      side: () => document.body.classList.toggle('side-hidden'),
+    });
+    window.dispatchEvent(new CustomEvent('mindcraft-ready'));
   })();
 })();

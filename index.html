@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MindCraft — your notes</title>
-<link rel="stylesheet" href="css/mindcraft.css?v=5">
+<link rel="stylesheet" href="css/mindcraft.css?v=6">
 </head>
 <body>
 <header class="mc-top">
@@ -13,12 +13,12 @@
   <div class="mc-search">
     <input id="q" type="search" placeholder="Search notes…  (Ctrl+K)" title="Search every note’s title and text. Start a word with # to find a tag." autocomplete="off">
   </div>
-  <button id="newBtn" class="mc-btn mc-primary" title="A new note inside the one that is open (Ctrl+Alt+N)">＋ New note</button>
-  <button id="todayBtn" class="mc-btn" title="Today’s journal page (made for you the first time)">📅 Today</button>
+  <button id="newBtn" hidden class="mc-btn mc-primary" title="A new note inside the one that is open (Ctrl+Alt+N)">＋ New note</button>
+  <button id="todayBtn" hidden class="mc-btn" title="Today’s journal page (made for you the first time)">📅 Today</button>
   <span class="mc-grow"></span>
   <span id="saved" class="mc-saved" title="Where your notes are kept"></span>
   <button id="acct" class="mc-acct"></button>
-  <button id="moreBtn" class="mc-ico" title="More: import from Trilium, export, back up, trash">⋯</button>
+  <button id="moreBtn" hidden class="mc-ico" title="More: import from Trilium, export, back up, trash">⋯</button>
 </header>
 
 <div class="mc-main">
@@ -79,7 +79,9 @@
 <script src="js/mc-store.js?v=2"></script>
 <script src="js/mc-trilium.js?v=2"></script>
 <script src="js/mc-sample.js?v=7"></script>
-<script src="js/mc-grove.js?v=1"></script>
-<script src="js/mindcraft.js?v=9"></script>
+<script src="js/mc-grove.js?v=2"></script>
+<script src="js/mc-peek.js?v=2"></script>
+<script src="js/mc-ribbon.js?v=1"></script>
+<script src="js/mindcraft.js?v=10"></script>
 </body>
 </html>
