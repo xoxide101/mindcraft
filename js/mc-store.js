@@ -12,6 +12,7 @@
   let db = null;
   const notes = new Map(), branches = new Map(), revs = new Map();
   const listeners = new Set();
+  let treeAt = '';   // when the tree (where notes live) last changed here: the newer tree wins when two places meet
   let status = 'browser';
 
   const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -38,6 +39,7 @@
       if (k.startsWith('n.')) notes.set(k.slice(2), vals[i]);
       else if (k === 'tree') for (const b of vals[i] || []) branches.set(b.id, b);
       else if (k.startsWith('r.')) revs.set(k.slice(2), vals[i]);
+      else if (k === 'treeAt') treeAt = vals[i] || '';
     });
     if (!notes.has('root')) { notes.set('root', { id: 'root', title: 'My notes', type: 'text', html: '', tags: [], relations: [], files: [], created: now(), modified: now() }); await idbPut('n.root', notes.get('root')); }
     acctWatch();
@@ -54,7 +56,7 @@
     const keys = [...pending]; pending.clear();
     for (const k of keys) {
       try {
-        if (k === 'tree') await CraftAccount.put(APP, 'tree', [...branches.values()]);
+        if (k === 'tree') { await CraftAccount.put(APP, 'tree', [...branches.values()]); await CraftAccount.put(APP, 'treeAt', treeAt); }
         else if (k.startsWith('n.')) { const n = notes.get(k.slice(2)); if (n) await CraftAccount.put(APP, k, n); else await CraftAccount.remove(APP, k); }
         setStatus('account');
       } catch (e) {
@@ -68,7 +70,7 @@
 
   function saveNote(n, { quiet } = {}) { if (!quiet) n.modified = now(); notes.set(n.id, n); idbPut('n.' + n.id, n); queue('n.' + n.id); emit('note', n.id); }
   let treeTimer = 0;
-  function saveTree() { clearTimeout(treeTimer); treeTimer = setTimeout(() => { idbPut('tree', [...branches.values()]); queue('tree'); }, 150); emit('tree'); }
+  function saveTree() { treeAt = now(); clearTimeout(treeTimer); treeTimer = setTimeout(() => { idbPut('tree', [...branches.values()]); idbPut('treeAt', treeAt); queue('tree'); }, 150); emit('tree'); }
   async function dropNote(id) { notes.delete(id); revs.delete(id); await idbDel('n.' + id); await idbDel('r.' + id); queue('n.' + id); }
 
   // ---- pulling from the account when you log in: the newer copy of each note wins; nothing is thrown away ----
@@ -87,14 +89,30 @@
         if (k.startsWith('n.') && v && v.id) {
           const mine = notes.get(v.id);
           if (!mine || (v.modified || '') > (mine.modified || '')) { notes.set(v.id, v); await idbPut(k, v); changed++; }
-        } else if (k === 'tree' && Array.isArray(v)) {
-          for (const b of v) if (!branches.has(b.id)) { branches.set(b.id, b); changed++; }
-          await idbPut('tree', [...branches.values()]);
         }
+      }
+      // the tree: the newer one wins (so moves and take-outs made elsewhere come through); notes only one side has
+      // a place for keep their places, so nothing goes missing
+      const theirs = all && all.tree && Array.isArray(all.tree.value) ? all.tree.value : null;
+      if (theirs) {
+        const theirAt = (all.treeAt && all.treeAt.value) || '';
+        const placed = (list) => new Set(list.map((b) => b.note));
+        if (theirAt > treeAt) {
+          const mine = [...branches.values()]; const tp = placed(theirs);
+          const before = JSON.stringify(mine.map((b) => [b.id, b.parent, b.note, b.pos]).sort());
+          branches.clear(); for (const b of theirs) branches.set(b.id, b);
+          for (const b of mine) if (!tp.has(b.note) && !branches.has(b.id)) branches.set(b.id, b);
+          if (JSON.stringify([...branches.values()].map((b) => [b.id, b.parent, b.note, b.pos]).sort()) !== before) changed++;
+          treeAt = theirAt;
+        } else {
+          const mp = placed([...branches.values()]);
+          for (const b of theirs) if (!mp.has(b.note) && !branches.has(b.id)) { branches.set(b.id, b); changed++; }
+        }
+        await idbPut('tree', [...branches.values()]); await idbPut('treeAt', treeAt);
       }
       // what this browser has and the account doesn't: send it up
       for (const id of notes.keys()) if (!all || !all['n.' + id]) queue('n.' + id);
-      queue('tree');
+      queue('tree');   // (sends the merged tree, with its time, back up)
       setStatus('account');
       if (changed) emit('reload');
     } catch (e) { setStatus(e && e.status === 403 ? 'not-allowed' : 'offline'); }
