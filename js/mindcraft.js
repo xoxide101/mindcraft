@@ -541,6 +541,8 @@
     null,
     ['🌳 Plant a tree…', () => menuAt(e.currentTarget, PLANT())],
     ['🗑 Trash', showTrash],
+    null,
+    ['🧪 Fill with a sample forest', () => { MCSample.plant(S); expanded.clear(); for (const b of S.kidsOf('root')) expanded.add(b.id); view = 'forest'; const me = myTree(); const mb = me && S.placesOf(me.id)[0]; if (mb) openBranch(mb.id); else refresh(); toast('A sample forest is planted: made-up notes to try things on. Put them in Trash when you are done.', 6000); }, 'Made-up notes to see how MindCraft looks and works: a tree with a journal, a tree grown from its roots, a second person, a family colony and a bush'],
   ]));
   const pickImport = () => $('#importFile').click();
   $('#emptyImport').addEventListener('click', pickImport);
