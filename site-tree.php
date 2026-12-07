@@ -17,8 +17,8 @@ if (str_contains($path, '..') || str_contains($path, "\0")) { http_response_code
 $SKIP_DIRS = ['node_modules', 'vendor', 'data', 'private', 'models', 'upstream', 'libraries', 'plans', 'staff-lists', 'projects',
               'sites', 'engines', 'build', 'bench', 'logs', 'cache', 'tmp', 'temp', 'backups', 'backup', 'phpmyadmin', 'cgi-bin'];
 $EXT = '/\.(html?|php|md|m?js|css)$/i';
-$SECRET = '/(^|[-_.])(config|settings?|secrets?|credentials?|passwords?|private)([-_.]|$)|\.server\.php$|^env\b/i';
-$MAX = 6000; $PER_DIR = 500; $DEPTH = 8;
+$SECRET = '/(^|[-_.])(config|settings?|secrets?|credentials?|passwords?|private)([-_.]|$)|\.server\.php$|\.account\.php$|^env\b/i';
+$MAX = 6000; $PER_DIR = 500; $DEPTH = 8; $VISITS = 15000;   // (folders looked into: build output can hold tens of thousands)
 
 $parts = array_values(array_filter(explode('/', $path), 'strlen'));
 foreach ($parts as $p) if ($p[0] === '.' || $p[0] === '_' || $p[0] === '@' || in_array(strtolower($p), $SKIP_DIRS, true)) { http_response_code(403); echo '{"error":"not listed"}'; exit; }
@@ -26,25 +26,30 @@ $base = $doc . ($parts ? '/' . implode('/', $parts) : '');
 if (!is_dir($base)) { http_response_code(404); echo '{"error":"no such folder"}'; exit; }
 
 $files = []; $dirs = []; $cut = [];
-$walk = function (string $rel, int $depth) use (&$walk, &$files, &$dirs, &$cut, $base, $SKIP_DIRS, $EXT, $SECRET, $MAX, $PER_DIR, $DEPTH) {
+// a folder is listed only when it holds pages, scripts or styles somewhere inside (returns how many)
+$walk = function (string $rel, int $depth) use (&$walk, &$files, &$dirs, &$cut, &$VISITS, $base, $SKIP_DIRS, $EXT, $SECRET, $MAX, $PER_DIR, $DEPTH): int {
   $abs = $base . ($rel === '' ? '' : '/' . $rel);
-  $names = @scandir($abs); if ($names === false) return;
-  $n = 0;
+  if (--$VISITS < 0) { if (count($cut) < 60) $cut[] = $rel; return 0; }
+  $names = @scandir($abs); if ($names === false) return 0;
+  $n = 0; $found = 0;
   foreach ($names as $f) {
     if ($f === '.' || $f === '..' || $f[0] === '.' || $f[0] === '_' || $f[0] === '@') continue;
-    if (count($files) >= $MAX) { $cut[] = $rel === '' ? '(top)' : $rel; return; }
+    if (count($files) >= $MAX) { if (count($cut) < 60) $cut[] = $rel === '' ? '(top)' : $rel; return $found; }
     $r = $rel === '' ? $f : "$rel/$f"; $a = "$abs/$f";
     if (is_dir($a)) {
       if (in_array(strtolower($f), $SKIP_DIRS, true)) continue;
-      if ($depth >= $DEPTH) { $cut[] = $r; continue; }
-      $dirs[] = $r; $walk($r, $depth + 1); continue;
+      if ($depth >= $DEPTH) { if (count($cut) < 60) $cut[] = $r; continue; }
+      $at = count($dirs); $dirs[] = $r; $k = $walk($r, $depth + 1);
+      if ($k === 0) array_splice($dirs, $at, 1); else $found += $k;
+      continue;
     }
     if (!preg_match($EXT, $f) || preg_match($SECRET, $f)) continue;
-    if (++$n > $PER_DIR) { $cut[] = $rel === '' ? '(top)' : $rel; break; }
+    if (++$n > $PER_DIR) { if (count($cut) < 60) $cut[] = $rel === '' ? '(top)' : $rel; break; }
     $s = @filesize($a); $e = ['p' => $r, 's' => $s === false ? 0 : $s, 'm' => (int) @filemtime($a)];
     if (preg_match('/\.(m?js|css)$/i', $f) && $s !== false && $s <= 4 * 1024 * 1024) $e['h'] = substr((string) @sha1_file($a), 0, 16);
-    $files[] = $e;
+    $files[] = $e; $found++;
   }
+  return $found;
 };
 $walk('', 0);
 

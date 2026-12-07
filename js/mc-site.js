@@ -94,7 +94,7 @@
   // uses script, uses style, shows inside, redirects to, imports, asks the server, launcher card). What can't be known from
   // the files (a page nothing links to, a link to a file that isn't there, server code that wasn't run, a shared file in
   // several versions) is written down as a question, not filled in.
-  const SECRET = /(^|[-_.])(config|settings?|secrets?|credentials?|passwords?|private)([-_.]|$)|\.server\.php$|^env\b/i;
+  const SECRET = /(^|[-_.])(config|settings?|secrets?|credentials?|passwords?|private)([-_.]|$)|\.server\.php$|\.account\.php$|^env\b/i;
   const SKIPD = new Set(['node_modules', 'vendor', 'data', 'private', 'models', 'upstream', 'libraries', 'plans', 'staff-lists', 'projects', 'sites', 'engines', 'build', 'bench', 'logs', 'cache', 'tmp', 'temp', 'backups', 'backup', 'phpmyadmin', 'cgi-bin']);
   const WANT = /\.(html?|php|md|m?js|css)$/i, READ = /\.(html?|md|m?js|css)$/i, CODE = /\.(m?js|css)$/i, PAGEX = /\.(html?|php|md)$/i;
   const INDEX = ['index.html', 'index.htm', 'index.php', 'default.html'];
