@@ -609,6 +609,7 @@
     const b = ui.open && S.branches.get(ui.open);
     if (b && note(b.note) && !note(b.note).trashed) openBranch(b.id);
     else { const me = myTree(); const mb = me && S.placesOf(me.id)[0]; if (mb) { view = 'forest'; openBranch(mb.id); } else { drawTree(); showStart(); } }
+    if (location.hash === '#receive' && window.opener) window.opener.postMessage({ type: 'mindcraft-ready' }, '*');   // only says “ready”, nothing else
     window.MindCraft = { open: openNote, today, search: (q) => { $('#q').value = q; search(q); }, store: S, addTree, view: (v) => { view = v; drawPage(); } };
   })();
 })();
