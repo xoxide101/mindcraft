@@ -25,7 +25,7 @@
   const standsAtTop = (n) => isTree(n) || isBush(n);
   function treeOfBranch(b) { const p = S.pathOf(b); return p[0] || null; }
   function treesOfNote(id) { const out = new Map(); for (const b of S.placesOf(id)) { const t = treeOfBranch(b); if (t) out.set(t.id, t); } return [...out.values()]; }
-  const ICON = { person: '🌳', ai: '🌲', colony: '🌴', group: '🌴', class: '🌴' };   // a tree = one individual; a colony grows from roots shared with them
+  const ICON = { person: '🌳', ai: '🌲', sprout: '🌱', colony: '🌴', group: '🌴', class: '🌴' };   // a tree = one individual; a colony grows from roots shared with them
   function iconOf(n, b) {
     if (isTree(n)) return ICON[tag(n, 'tree').value] || '🌳';
     if (isBush(n)) return '🪴';
@@ -124,13 +124,43 @@
         const b = S.place(n.id, 'root'); openBranch(b.id); toast(`${name} grows from ${ids.length} shared root${ids.length > 1 ? 's' : ''}.`);
       }, 'mc-primary']], (body) => $('#colName', body).focus());
   }
+  // ROOT SHOOTS: one individual tree sends up another tree from its own roots, for a subject or a different use
+  // ("Me › Cooking", "Me › Work"). It is still that individual: a 'sprout' tree with one 'root' relation to it.
+  const rootsOf = (n) => (n.relations || []).filter((r) => r.name === 'root').map((r) => r.to).filter((id) => note(id));
+  const shootsOf = (id) => S.kidsOf('root').map((b) => note(b.note)).filter((n) => n && isTree(n) && rootsOf(n).includes(id));
+  function sproutFrom(treeId) {
+    ask(`A new tree from ${titleOf(treeId)}’s roots: what is it for? (a subject or a use)`, '', (name) => {
+      if (!name) return;
+      const n = S.newNote({ title: name, tags: [{ name: 'tree', value: 'sprout' }], relations: [{ name: 'root', to: treeId }], html: `<p>${esc(name)}: grown from ${esc(titleOf(treeId))}’s roots.</p>` });
+      const b = S.place(n.id, 'root'); openBranch(b.id); toast(`${name} grows from ${titleOf(treeId)}’s roots.`);
+    });
+  }
+  // a branch that has grown big enough becomes its own tree, still rooted in the tree it came from
+  function branchToTree(bid) {
+    const b = S.branches.get(bid), n = note(b.note), from = treeOfBranch(b); if (!from) return;
+    b.parent = 'root'; b.pos = 99999;
+    n.tags = (n.tags || []).filter((t) => t.name !== 'tree').concat([{ name: 'tree', value: 'sprout' }]);
+    n.relations = (n.relations || []).filter((r) => r.name !== 'root').concat([{ name: 'root', to: from.id }]);
+    S.saveNote(n); S.saveTree(); openBranch(bid); toast(`“${n.title}” is now its own tree, growing from ${from.title}’s roots.`);
+  }
+  // top of the forest in a sensible order: each individual, then the trees grown from its roots, then colonies, then bushes
+  function topOrder() {
+    const tops = S.kidsOf('root'); const used = new Set(); const out = [];
+    const add = (b) => { if (b && !used.has(b.id)) { used.add(b.id); out.push(b); } };
+    const byNote = new Map(tops.map((b) => [b.note, b]));
+    const walk = (b, depth) => { add(b); b._shoot = depth; for (const s of shootsOf(b.note)) if (rootsOf(s).length === 1) walk(byNote.get(s.id), depth + 1); };
+    for (const b of tops) { const n = note(b.note); if (isTree(n) && ['person', 'ai'].includes(tag(n, 'tree').value)) walk(b, 0); }
+    for (const b of tops) if (isTree(note(b.note)) && !isBush(note(b.note))) { if (!used.has(b.id)) b._shoot = 0; add(b); }
+    for (const b of tops) { if (!used.has(b.id)) b._shoot = 0; add(b); }
+    return out;
+  }
   const PLANT = () => [['🌳 A tree for a person', () => addTree('person')], ['🌲 A tree for an AI', () => addTree('ai')], null, ['🌴 A colony (shared roots)…', () => addTree('colony'), 'A group, class or team: not a tree of its own but one growing from roots shared with the individual trees']];
 
   // ------------------------------------------------------------------ the outline (left)
   function drawTree() {
     const host = $('#tree'); host.innerHTML = '';
     const make = (parentId, into, depth) => {
-      for (const b of S.kidsOf(parentId)) {
+      for (const b of (parentId === 'root' ? topOrder() : S.kidsOf(parentId))) {
         const n = note(b.note); if (!n) continue;
         const kids = S.kidsOf(n.id); const open = expanded.has(b.id);
         const row = document.createElement('div'); row.className = 'mc-row' + (b.id === cur.branch ? ' on' : ''); row.dataset.b = b.id; row.draggable = true; row.setAttribute('role', 'treeitem');
@@ -138,6 +168,8 @@
         const trees = places > 1 ? treesOfNote(n.id) : [];
         row.innerHTML = `<span class="tw" title="${kids.length ? (open ? 'Fold' : 'Unfold') : ''}">${kids.length ? (open ? '▾' : '▸') : ''}</span><span class="ic">${iconOf(n, b)}</span><span class="tt">${b.prefix ? `<span class="pre">${esc(b.prefix)}</span>` : ''}${esc(n.title || 'Untitled')}</span>${places > 1 ? `<span class="cl" title="This note lives in ${places} places${trees.length > 1 ? ', in ' + trees.length + ' trees (where they touch)' : ''}: ${esc(S.placesOf(n.id).map((x) => S.pathOf(x).map((p) => p.title).join(' › ')).join(' · '))}">${trees.length > 1 ? '⇄' : '⧉'} ${places}</span>` : ''}`;
         row.style.paddingLeft = 6 + 'px';
+        if (parentId === 'root' && b._shoot) { row.style.paddingLeft = 6 + b._shoot * 16 + 'px'; row.insertAdjacentHTML('afterbegin', `<span class="root-mark" title="Grows from ${esc(rootsOf(n).map(titleOf).join(', '))}’s roots">⤷</span>`); }
+        else if (parentId === 'root' && rootsOf(n).length > 1) row.title = `A colony: grows from the roots of ${rootsOf(n).map(titleOf).join(', ')}`;
         into.append(row);
         if (kids.length && open) { const box = document.createElement('div'); box.className = 'mc-kids'; into.append(box); make(n.id, box, depth + 1); }
       }
@@ -194,6 +226,8 @@
       ['↪ Move to…', () => pickNote('Move this note to…', (to) => { if (S.isInside(to, n.id) || to === n.id) return toast('Not inside itself.'); b.parent = to; b.pos = 99999; S.saveTree(); refresh(); })],
       ['🔗 Copy a link to it', () => { navigator.clipboard?.writeText(`[[${n.title}]]`); toast('Copied: paste it in a note, or type [[ in a note to link.'); }],
       null,
+      isTree(n) && ['person', 'ai', 'sprout'].includes(tag(n, 'tree').value) ? ['🌱 Grow a new tree from its roots…', () => sproutFrom(n.id), 'A tree for a subject or a different use, growing from this one’s roots'] : null,
+      b.parent !== 'root' && !inBush(b) ? ['🌱 Make it its own tree (same roots)', () => branchToTree(bid), 'This branch becomes a tree of its own, still growing from the roots of the tree it is in'] : null,
       places > 1 ? ['✂ Take it out of here (keep the other places)', () => { S.branches.delete(bid); S.saveTree(); refresh(); toast(`Taken out of here; it is still in ${places - 1} other place${places > 2 ? 's' : ''}.`); }] : null,
       ['🗑 To trash', () => trashNote(n.id), 'Throw it away (and what is only inside it). You can bring it back from Trash.', 'danger'],
     ].filter((x) => x !== undefined));
@@ -245,10 +279,11 @@
     $('#tags').innerHTML = (n.tags || []).filter((t) => !['tree', 'bush'].includes(t.name)).map((t, i) => `<span class="mc-chip" title="Tag: ${esc(t.name)}${t.value ? ' = ' + esc(t.value) : ''}. Search #${esc(t.name)} to find every note with it.">#${esc(t.name)}${t.value ? '=' + esc(t.value) : ''}<button class="x" data-i="${i}" title="Remove this tag">×</button></span>`).join('');
     const places = S.placesOf(n.id).filter((b) => b.id !== cur.branch);
     const trees = treesOfNote(n.id);
-    $('#alsoIn').innerHTML = places.length ? `${trees.length > 1 ? '⇄ Where trees touch · ' : ''}Also in: ` + places.map((b) => `<a data-b="${b.id}" title="${esc(S.pathOf(b).map((p) => p.title).join(' › '))}">${esc((S.pathOf(b)[S.pathOf(b).length - 2] || {}).title || 'top')}</a>`).join(', ') : '';
+    const rootLine = isTree(n) ? [rootsOf(n).length ? `⤷ Grows from the roots of ${rootsOf(n).map((id) => `<a data-n="${id}">${esc(titleOf(id))}</a>`).join(', ')}` : '', shootsOf(n.id).length ? `Its roots also grow: ${shootsOf(n.id).map((x) => `<a data-n="${x.id}">${ICON[tag(x, 'tree').value] || ''} ${esc(x.title)}</a>`).join(', ')}` : ''].filter(Boolean).join(' · ') : '';
+    $('#alsoIn').innerHTML = (rootLine ? rootLine + (places.length ? ' · ' : '') : '') + (places.length ? `${trees.length > 1 ? '⇄ Where trees touch · ' : ''}Also in: ` + places.map((b) => `<a data-b="${b.id}" title="${esc(S.pathOf(b).map((p) => p.title).join(' › '))}">${esc((S.pathOf(b)[S.pathOf(b).length - 2] || {}).title || 'top')}</a>`).join(', ') : '');
   }
   $('#tags').addEventListener('click', (e) => { const x = e.target.closest('.x'); if (!x) return; const n = note(cur.note); const shown = n.tags.filter((t) => !['tree', 'bush'].includes(t.name)); const t = shown[+x.dataset.i]; n.tags = n.tags.filter((y) => y !== t); S.saveNote(n); drawMeta(); });
-  $('#alsoIn').addEventListener('click', (e) => { const a = e.target.closest('a[data-b]'); if (a) openBranch(a.dataset.b); });
+  $('#alsoIn').addEventListener('click', (e) => { const a = e.target.closest('a[data-b],a[data-n]'); if (!a) return; if (a.dataset.b) openBranch(a.dataset.b); else openNote(a.dataset.n); });
   $('#addTag').addEventListener('click', () => ask('Add a tag (a word; name=value works too)', '', (t) => {
     t = (t || '').trim().replace(/^#/, ''); if (!t) return; const [name, ...v] = t.split('='); const n = note(cur.note);
     n.tags.push({ name: name.trim().replace(/\s+/g, '-'), value: v.join('=').trim() }); S.saveNote(n); drawMeta();
@@ -315,7 +350,7 @@
   function drawGrown(kind) {
     const svg = $('#map'); const W = svg.clientWidth || 900, H = svg.clientHeight || 600;
     let roots;
-    if (kind === 'forest') roots = S.kidsOf('root').map((b) => grow(b.note, isBush(note(b.note)) ? 2 : 3, isBush(note(b.note)) ? 40 : 80));
+    if (kind === 'forest') roots = topOrder().map((b) => grow(b.note, isBush(note(b.note)) ? 2 : 3, isBush(note(b.note)) ? 40 : 80));
     else { const b = S.branches.get(cur.branch); const top = isTree(note(cur.note)) ? note(cur.note) : (S.pathOf(b)[0] || note(cur.note)); roots = [grow(kind === 'tree' && !isTree(note(cur.note)) ? cur.note : top.id, 4, 120)]; }
     const total = roots.reduce((s, r) => s + r.width, 0) + (roots.length - 1) * 1.2;
     const levels = Math.max(...roots.map(function depth(n) { return n.kids.length ? 1 + Math.max(...n.kids.map(depth)) : 0; }), 1);
@@ -345,10 +380,10 @@
     });
     // colonies: their shared roots run underground to each tree they grow from
     const rootsUnder = [];
-    for (const r of roots) { const n = note(r.id); if (!(isTree(n) && tag(n, 'tree').value !== 'person' && tag(n, 'tree').value !== 'ai')) continue;
+    for (const r of roots) { const n = note(r.id); if (!(isTree(n) && rootsOf(n).length)) continue;
       const a = pos.get(r.id) && pos.get(r.id)[0]; if (!a) continue;
       for (const rel of (n.relations || []).filter((x) => x.name === 'root')) { const b = pos.get(rel.to) && pos.get(rel.to)[0]; if (!b) continue;
-        rootsUnder.push(`<path d="M${a.x},${ground + 4} C${a.x},${ground + 34} ${b.x},${ground + 34} ${b.x},${ground + 4}" style="fill:none;stroke:#7a5a3a;stroke-width:3;stroke-dasharray:2 5;stroke-linecap:round;opacity:.8"><title>Shared roots: ${esc(n.title)} grows from ${esc(titleOf(rel.to))}</title></path>`); } }
+        rootsUnder.push(`<path d="M${a.x},${ground + 4} C${a.x},${ground + 34} ${b.x},${ground + 34} ${b.x},${ground + 4}" style="fill:none;stroke:#7a5a3a;stroke-width:3;stroke-dasharray:2 5;stroke-linecap:round;opacity:.8"><title>${rootsOf(n).length > 1 ? 'Shared roots' : 'Roots'}: ${esc(n.title)} grows from ${esc(titleOf(rel.to))}’s roots</title></path>`); } }
     svg.setAttribute('viewBox', `0 0 ${Math.max(W, offset)} ${H}`);
     svg.innerHTML = `<rect x="0" y="${ground}" width="${Math.max(W, offset)}" height="40" style="fill:#efe9df"/>` + rootsUnder.join('') + parts.join('') + touches.join('') + nodes.join('');
   }
