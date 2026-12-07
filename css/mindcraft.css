@@ -654,3 +654,62 @@ html, body { overflow-x: hidden; }
 .mcg-nav [data-nav="left"] { grid-column: 1; }
 .mcg-nav [data-nav="down"] { grid-column: 2; }
 .mcg-nav [data-nav="tl"] { grid-column: 1; margin-top: 6px; } .mcg-nav [data-nav="tiltU"], .mcg-nav [data-nav="tr"] { margin-top: 6px; }
+/* contextual ribbon tabs (Office's "Picture Format"): coloured, for the view you are in */
+.mc-ribbon .tabs button.ctx { color: #a3530a; box-shadow: inset 0 3px 0 #f0a020; font-weight: 600; }
+.mc-ribbon .tabs button.ctx.site { color: #1d6f42; box-shadow: inset 0 3px 0 #3aa76d; }
+.mc-ribbon .tabs button.ctx.on { background: #fff6e6; }
+.mc-ribbon .tabs button.ctx.site.on { background: #eaf7ef; }
+.mc-undo .mc-ico#backBtn, .mc-undo .mc-ico#fwdBtn { font-size: 20px; font-weight: 600; }
+
+/* ---- Library, round 2: bookcases fill shelf by shelf with binders and books; the reader opens below ---- */
+.mcl-case .shelves { display: flex; flex-wrap: wrap; align-items: flex-end; align-content: flex-start; gap: 0 3px; padding: 6px 6px 0; margin: 0 -6px;
+  background: repeating-linear-gradient(to bottom, rgba(0,0,0,.28) 0 148px, #8a5d31 148px, #a0703f 152px, #7b5128 166px, rgba(0,0,0,.28) 166px 168px); }
+.mcl-case .slot { height: 168px; display: flex; align-items: flex-end; padding-bottom: 20px; }
+.mcl-case .shelves > .more, .mcl-case .shelves > .bare { height: 168px; display: flex; align-items: center; color: #e8d7bc; opacity: .75; font-size: 12px; padding: 0 8px; }
+.mcl-binder { position: relative; height: 140px; background: linear-gradient(90deg, rgba(0,0,0,.25), rgba(255,255,255,.15) 18%, transparent 40%, rgba(0,0,0,.3)), var(--c); border-radius: 4px 4px 2px 2px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.35), 2px 0 3px rgba(0,0,0,.3); cursor: pointer; display: flex; justify-content: center; transition: transform .14s, box-shadow .14s; outline: none; }
+.mcl-binder:hover { transform: translateY(-8px); }
+.mcl-binder .label { position: absolute; top: 18px; bottom: 30px; left: 22%; right: 22%; background: #f7f2e6; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); display: flex; justify-content: center; overflow: hidden; }
+.mcl-binder .label .t { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 11px; color: #2a2a2a; padding: 4px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 100%; }
+.mcl-binder .ring { position: absolute; left: 50%; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff, #b9b9b9 45%, #6d6d6d); }
+.mcl-binder .r1 { top: 5px; } .mcl-binder .r2 { bottom: 14px; }
+.mcl-binder .n { position: absolute; bottom: 2px; font-size: 9.5px; color: #fff; font-weight: 600; text-shadow: 0 1px 1px rgba(0,0,0,.6); }
+.mcl-binder .mk { position: absolute; top: -12px; font-style: normal; font-size: 10px; }
+.mcl-binder.open, .mcl-book.open { transform: translateY(-14px); box-shadow: 0 0 0 2px #ffcf5a, 0 6px 14px rgba(0,0,0,.45); }
+.mcl-binder.dim { opacity: .25; } .mcl-binder.hit { box-shadow: 0 0 0 2px #ffe07a, 0 0 12px #ffd24a; }
+/* reading: the hall gives up the lower part of the screen to the reader */
+.mc-library.reading .mcl-hall { flex: 0 0 36%; }
+.mcl-reader { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 3px solid #7b5128; background: #efe6d6; }
+.mcl-reader.opening .sheet { animation: mcl-open .45s cubic-bezier(.2,.7,.2,1); transform-origin: left center; }
+.mcl-reader.opening { animation: mcl-rise .3s ease-out; }
+@keyframes mcl-open { from { transform: perspective(900px) rotateY(-75deg); opacity: .3; } to { transform: none; opacity: 1; } }
+@keyframes mcl-rise { from { transform: translateY(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+.mcl-reader .rbar { display: flex; align-items: center; gap: 6px; padding: 5px 10px; background: #e2d5bf; font-size: 13px; }
+.mcl-reader .rbar .kind { font-weight: 600; color: #5b3a1f; white-space: nowrap; }
+.mcl-reader .rbar .crumbs { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mcl-reader .rbar .crumbs a { cursor: pointer; color: #5b3a1f; } .mcl-reader .rbar .crumbs a:hover { text-decoration: underline; }
+.mcl-reader .rbar .crumbs span { color: #9a8667; margin: 0 4px; }
+.mcl-reader .rbar button { border: 1px solid #c9b48f; background: #fbf6ec; border-radius: 6px; padding: 2px 9px; cursor: pointer; font: inherit; font-size: 12.5px; }
+.mcl-reader .rbar button:hover { background: #fff; }
+.mcl-reader .rbody { flex: 1; min-height: 0; display: flex; padding: 10px 0 10px 12px; gap: 0; }
+.mcl-reader .rbody.binder { background: linear-gradient(90deg, hsl(var(--h),30%,32%) 0 26px, transparent 26px); }
+.mcl-reader .rings { width: 26px; flex: none; display: flex; flex-direction: column; justify-content: space-around; align-items: center; }
+.mcl-reader .rings i { width: 18px; height: 18px; border-radius: 50%; border: 4px solid #c8c8c8; border-left-color: #8d8d8d; box-shadow: 1px 1px 2px rgba(0,0,0,.4); }
+.mcl-reader .sheet { flex: 1; min-width: 0; overflow: auto; background: #fffdf8; border-radius: 3px; box-shadow: 0 2px 8px rgba(0,0,0,.18); padding: 14px 22px; font-family: Georgia, 'Times New Roman', serif; font-size: 15px; line-height: 1.55; color: #2a2620; }
+.mcl-reader .rbody.binder .sheet { background: repeating-linear-gradient(#fffdf8 0 26px, #eef2f8 26px 27px); border-left: 2px solid #f0b8b8; }
+.mcl-reader .sheet h2 { margin: 0 0 8px; font-size: 21px; font-family: inherit; }
+.mcl-reader .sheet .toc { font-family: system-ui, sans-serif; font-size: 13.5px; background: #f6f1e6; border-radius: 6px; padding: 8px 12px; margin: 0 0 12px; }
+.mcl-reader .sheet .toc h4 { margin: 0 0 4px; font-size: 13px; color: #5b3a1f; }
+.mcl-reader .sheet .toc ol { margin: 0; padding-left: 22px; columns: 2 200px; }
+.mcl-reader .sheet .toc a { cursor: pointer; color: #1d4f9c; } .mcl-reader .sheet .toc a:hover { text-decoration: underline; }
+.mcl-reader .sheet .toc small { color: #9a8667; }
+.mcl-reader .sheet .empty { color: #9a8667; font-style: italic; }
+.mcl-reader .sheet img { max-width: 100%; }
+.mcl-reader .tabs { flex: 0 0 auto; width: 150px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 2px; padding: 6px 0; }
+.mcl-reader .tabs button { text-align: left; border: 0; border-radius: 0 8px 8px 0; padding: 4px 8px 4px 6px; font: inherit; font-size: 12px; cursor: pointer; background: hsl(var(--t),55%,80%); color: #222; margin-left: -4px; box-shadow: 1px 1px 2px rgba(0,0,0,.2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: margin .12s; }
+.mcl-reader .tabs button:hover { margin-left: 0; background: hsl(var(--t),60%,74%); }
+.mcl-reader .tabs button.on { margin-left: -10px; background: #fffdf8; font-weight: 600; box-shadow: 2px 1px 3px rgba(0,0,0,.25); }
+.mcl-reader .tabs .more { font-size: 11px; color: #7a6a52; padding: 4px; }
+/* code sheets (a website's .js/.css files) in the Library reader */
+.mcl-reader .sheet pre { max-height: 60vh; overflow: auto; background: #faf8f2; border: 1px solid #e4dccb; border-radius: 4px; padding: 8px 10px; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre; tab-size: 2; }
+.mcl-reader .sheet code { font: 12px ui-monospace, Consolas, monospace; }
+.mcl-reader .sheet p code { background: #f1ece0; padding: 0 4px; border-radius: 3px; }

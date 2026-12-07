@@ -1,17 +1,20 @@
 /* MCLibrary: the forest as a library.
-     each tree       a bookcase (a bush, from outside sources, is a donated collection: lighter wood)
-     a big branch    a shelf, named on its edge          a note        a book: its spine, thicker the longer it is
-     a note with notes inside   a boxed set: its books held together; click the box to open it on a shelf of its own
-     notes straight under the tree   the shelf of loose books
-   Flat: the cases side by side.  Walk in: you stand in a round reading room, the cases around you (drag, ‹ ›, arrow keys).
-     click a book = pick it (the reading desk shows it: Peek, Open)   double-click = open   right-click = the note menu */
+     a tree or bush    a bookcase (a bush, from an outside source, is a donated collection: lighter wood)
+     a note with notes inside   a binder: a thick spine with a label window and rings
+     a note on its own          a book: a spine, thicker the longer it is
+   The bookcase fills shelf by shelf. Click a binder or a book and it opens in the reader below: a binder lies open with
+   a coloured tab for each section down its edge, the section you pick beside it (sections with sections of their own
+   show their tabs in turn); a book opens as a page. ‹ › flip sections, Esc or × closes, 📄 opens it to write in.
+   Shelves: the cases side by side.  Walk in: a round reading room, the cases around you (drag, ‹ ›, arrow keys).
+     double-click = open as a page   right-click = the note menu */
 (function () {
   'use strict';
   const M = () => window.MindCraft, S = () => M().store;
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const O = Object.assign({ room: false, sort: 'tree' }, JSON.parse(localStorage.getItem('mindcraft-library') || '{}'));
   const save = () => localStorage.setItem('mindcraft-library', JSON.stringify(O));
-  let host = null, find = '', sel = null, angle = 0, openSets = new Set(), spin = null;
+  let host = null, find = '', angle = 0, spin = null;
+  let reader = null;   // { bid: the binder or book opened, at: the section shown (branch id), trail: [branch ids down into it] }
   const note = (id) => S().notes.get(id);
   const kids = (id) => S().kidsOf(id).filter((b) => { const n = note(b.note); return n && !n.trashed; });
   const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
@@ -20,58 +23,57 @@
     const k = { title: (b) => (note(b.note).title || '').toLowerCase(), length: (b) => -len(note(b.note)), changed: (b) => -(Date.parse(note(b.note).modified || 0) || 0) }[O.sort];
     return k ? [...list].sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0)) : list;
   }
-  function spineColour(n, shelfHue) {
+  function colourOf(n, hue) {
     const own = window.MCStyle ? MCStyle.own(n.id) : {}; if (own.fill) return own.fill; if (own.branch) return own.branch;
-    const h = hash(n.id); const hue = (shelfHue + (h % 50) - 25 + 360) % 360; return `hsl(${hue},${35 + (h >> 8) % 30}%,${30 + (h >> 16) % 22}%)`;
+    const h = hash(n.id); return `hsl(${(hue + (h % 50) - 25 + 360) % 360},${35 + (h >> 8) % 30}%,${30 + (h >> 16) % 22}%)`;
   }
-  function book(b, hue, extra = '') {
-    const n = note(b.note); const L = len(n), h = hash(n.id);
-    const w = Math.round(16 + Math.min(30, Math.sqrt(L) / 4)), ht = 112 + (h % 34), col = spineColour(n, hue);
+  const hit = (n) => find && (n.title || '').toLowerCase().includes(find);
+  const deepHit = (id, g = 0) => g < 6 && kids(id).some((k) => hit(note(k.note)) || deepHit(k.note, g + 1));
+  function spine(b, hue) {
+    const n = note(b.note); const inside = kids(n.id).length; const col = colourOf(n, hue); const h = hash(n.id);
+    const lit = find ? (hit(n) || deepHit(n.id) ? ' hit' : ' dim') : '';
+    const on = reader && reader.bid === b.id ? ' open' : '';
     const marks = (n.tags || []).filter((t) => t.name === 'mcMarker').map((t) => t.value).join('');
-    const hit = find && (n.title || '').toLowerCase().includes(find);
-    return `<div class="mcl-book${sel === b.id ? ' sel' : ''}${find ? (hit ? ' hit' : ' dim') : ''}${extra}" data-b="${b.id}" tabindex="-1" style="width:${w}px;height:${ht}px;--c:${col}" title="${esc(n.title || 'Untitled')}${L ? ` · ${L.toLocaleString()} characters` : ' · empty'}${S().placesOf(n.id).length > 1 ? ' · also on another shelf' : ''}"><span class="t">${esc(n.title || 'Untitled')}</span>${marks ? `<i class="mk">${esc(marks)}</i>` : ''}<i class="band"></i></div>`;
-  }
-  function boxSet(b, hue) {
-    const n = note(b.note); const inside = kids(n.id); const open = openSets.has(b.id);
-    const shown = inside.slice(0, 10); const hit = find && ((n.title || '').toLowerCase().includes(find) || inside.some((k) => (note(k.note).title || '').toLowerCase().includes(find)));
-    return `<div class="mcl-set${open ? ' open' : ''}${sel === b.id ? ' sel' : ''}${find ? (hit ? ' hit' : ' dim') : ''}" data-set="${b.id}" data-b="${b.id}" title="${esc(n.title)}: a set of ${inside.length} — click to ${open ? 'close' : 'open'} it on its own shelf"><div class="spines">${shown.map((k) => { const kn = note(k.note); return `<i style="--c:${spineColour(kn, hue)};height:${100 + hash(kn.id) % 20}px"></i>`; }).join('')}</div><span class="lbl">${esc(n.title || 'Untitled')}<b>${inside.length}</b></span></div>`;
-  }
-  function shelfRow(items, hue) {
-    const max = 160; const parts = sorted(items).slice(0, max).map((b) => kids(b.note).length ? boxSet(b, hue) : book(b, hue));
-    return parts.join('') + (items.length > max ? `<span class="more">+${items.length - max} more</span>` : '');
-  }
-  function shelf(label, items, hue, bid, depth = 0) {
-    let h = `<div class="mcl-shelf" style="--d:${depth}"><div class="row">${items.length ? shelfRow(items, hue) : '<span class="empty">empty shelf</span>'}</div><div class="plank">${bid ? `<a data-label="${bid}" title="Open this shelf’s note">${esc(label)}</a>` : `<span>${esc(label)}</span>`}<em>${items.length}</em></div></div>`;
-    for (const b of items) if (openSets.has(b.id) && kids(b.note).length) h += shelf('▸ ' + (note(b.note).title || 'Untitled'), kids(b.note), (hue + 25) % 360, b.id, depth + 1);
-    return h;
+    if (inside) {   // a binder
+      const w = Math.round(34 + Math.min(30, inside * 1.2));
+      return `<div class="slot"><div class="mcl-binder${lit}${on}" data-b="${b.id}" tabindex="-1" style="width:${w}px;--c:${col}" title="${esc(n.title || 'Untitled')}: a binder, ${inside} section${inside === 1 ? '' : 's'} — click to open it"><i class="ring r1"></i><i class="ring r2"></i><span class="label"><span class="t">${esc(n.title || 'Untitled')}</span></span><b class="n">${inside}</b>${marks ? `<i class="mk">${esc(marks)}</i>` : ''}</div></div>`;
+    }
+    const L = len(n); const w = Math.round(16 + Math.min(30, Math.sqrt(L) / 4)), ht = 108 + (h % 30);
+    return `<div class="slot"><div class="mcl-book${lit}${on}" data-b="${b.id}" tabindex="-1" style="width:${w}px;height:${ht}px;--c:${col}" title="${esc(n.title || 'Untitled')}${L ? ` · ${L.toLocaleString()} characters` : ' · empty'} — click to open it"><span class="t">${esc(n.title || 'Untitled')}</span>${marks ? `<i class="mk">${esc(marks)}</i>` : ''}<i class="band"></i></div></div>`;
   }
   function bookcase(tb, i) {
-    const t = note(tb.note); const hue = (i * 137.5 + 20) % 360; const bush = M().isBush(t.id); const top = kids(t.id);
-    const shelves = top.filter((b) => kids(b.note).length > 0), loose = top.filter((b) => !kids(b.note).length);
-    let count = 0; const walk = (id, g = 0) => { for (const b of kids(id)) { count++; if (g < 30) walk(b.note, g + 1); } }; walk(t.id);
-    return `<section class="mcl-case${bush ? ' bush' : ''}" data-case="${i}" data-top="${t.id}"><header data-face="${i}" title="${esc(t.title)}: ${count} notes"><span class="ic">${M().iconOf(t.id)}</span>${esc(t.title || 'Untitled')}<small>${bush ? 'collection · ' : ''}${count} book${count === 1 ? '' : 's'}</small></header>
-      <div class="inside">${shelves.map((b) => shelf(note(b.note).title || 'Untitled', kids(b.note), hue, b.id)).join('')}${loose.length ? shelf('Loose books', loose, hue, null) : ''}${!top.length ? '<p class="bare">No books yet.</p>' : ''}</div></section>`;
+    const t = note(tb.note); const hue = (i * 137.5 + 20) % 360; const bush = M().isBush(t.id); const items = sorted(kids(t.id));
+    const max = 200; let count = 0; const walk = (id, g = 0) => { for (const b of kids(id)) { count++; if (g < 30) walk(b.note, g + 1); } }; walk(t.id);
+    return `<section class="mcl-case${bush ? ' bush' : ''}" data-case="${i}" data-top="${t.id}"><header data-face="${i}" title="${esc(t.title)}: ${count} notes"><span class="ic">${M().iconOf(t.id)}</span>${esc(t.title || 'Untitled')}<small>${bush ? 'collection · ' : ''}${items.filter((b) => kids(b.note).length).length} binders · ${items.filter((b) => !kids(b.note).length).length} books</small></header>
+      <div class="shelves">${items.slice(0, max).map((b) => spine(b, hue)).join('')}${items.length > max ? `<span class="more">+${items.length - max} more</span>` : ''}${!items.length ? '<p class="bare">An empty bookcase.</p>' : ''}</div></section>`;
   }
   function mount(el) {
     host = el;
     el.innerHTML = `<div class="mcl-bar"><span class="mcl-modes" role="group" aria-label="Show as"><button data-mode="flat" title="The bookcases side by side">📚 Shelves</button><button data-mode="room" title="Walk in: a round reading room with the bookcases around you">🏛 Walk in</button></span>
       <span class="mcl-turn"><button data-turn="-1" title="Turn left (←)">‹</button><button data-turn="1" title="Turn right (→)">›</button></span>
-      <label title="How the books stand on each shelf">Order <select data-sort><option value="tree">as in the tree</option><option value="title">A to Z</option><option value="length">longest first</option><option value="changed">newest first</option></select></label>
-      <input type="search" class="mcl-find" placeholder="Find a book…" title="Light up the books whose title matches">
+      <label title="How the binders and books stand">Order <select data-sort><option value="tree">as in the tree</option><option value="title">A to Z</option><option value="length">longest first</option><option value="changed">newest first</option></select></label>
+      <input type="search" class="mcl-find" placeholder="Find a book…" title="Light up the binders and books whose title matches (inside binders too)">
       <span class="mcl-count"></span></div>
       <div class="mcl-hall" tabindex="0"><div class="mcl-room"></div></div>
-      <div class="mcl-desk" hidden></div>`;
+      <div class="mcl-reader" hidden></div>`;
     el.querySelector('[data-sort]').value = O.sort;
     el.querySelector('[data-sort]').addEventListener('change', (e) => { O.sort = e.target.value; save(); draw(); });
     el.querySelector('.mcl-find').addEventListener('input', (e) => { find = e.target.value.trim().toLowerCase(); draw(); });
     el.addEventListener('click', onClick); el.addEventListener('dblclick', onDbl);
-    el.addEventListener('contextmenu', (e) => { const r = e.target.closest('[data-b]'); if (!r || !M().rowMenu) return; e.preventDefault(); pick(r.dataset.b); M().rowMenu(r.dataset.b, e.clientX, e.clientY); });
+    el.addEventListener('contextmenu', (e) => { const r = e.target.closest('.mcl-hall [data-b], .mcl-reader [data-sec]'); if (!r || !M().rowMenu) return; e.preventDefault(); M().rowMenu(r.dataset.b || r.dataset.sec, e.clientX, e.clientY); });
+    document.addEventListener('keydown', (e) => {
+      if (!el.isConnected || !el.offsetParent || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.target.closest && e.target.closest('input,select,textarea,[contenteditable="true"],.mc-peek,dialog')) return;
+      if (reader && e.key === 'Escape') { closeReader(); e.preventDefault(); return; }
+      if (reader && (e.key === 'PageDown' || (e.key === 'ArrowRight' && !O.room))) { flip(1); e.preventDefault(); return; }
+      if (reader && (e.key === 'PageUp' || (e.key === 'ArrowLeft' && !O.room))) { flip(-1); e.preventDefault(); return; }
+      if (O.room && e.key === 'ArrowLeft') { turn(-1); e.preventDefault(); } else if (O.room && e.key === 'ArrowRight') { turn(1); e.preventDefault(); }
+    });
     const hall = el.querySelector('.mcl-hall');
-    hall.addEventListener('keydown', (e) => { if (!O.room) return; if (e.key === 'ArrowLeft') turn(-1); else if (e.key === 'ArrowRight') turn(1); else return; e.preventDefault(); });
-    hall.addEventListener('pointerdown', (e) => { if (!O.room || e.target.closest('[data-b],[data-label],header')) return; spin = { x: e.clientX, a: angle }; hall.setPointerCapture(e.pointerId); hall.classList.add('turning'); });
+    hall.addEventListener('pointerdown', (e) => { if (!O.room || e.target.closest('[data-b],header')) return; spin = { x: e.clientX, a: angle }; hall.setPointerCapture(e.pointerId); hall.classList.add('turning'); });
     hall.addEventListener('pointermove', (e) => { if (!spin) return; angle = spin.a - (e.clientX - spin.x) * 0.18; place(); });
     const end = () => { if (!spin) return; spin = null; hall.classList.remove('turning'); };
-    hall.addEventListener('pointerup', end); hall.addEventListener('pointercancel', end);
+    hall.addEventListener('pointerup', end); hall.addEventListener('pointercancel', end); hall.addEventListener('lostpointercapture', end);
     hall.addEventListener('wheel', (e) => { if (!O.room) return; e.preventDefault(); angle += (e.deltaY + e.deltaX) * 0.05; place(); }, { passive: false });
   }
   const cases = () => M().tops().map((id) => S().placesOf(id).find((b) => b.parent === 'root')).filter(Boolean);
@@ -81,39 +83,84 @@
     room.innerHTML = cs.map((b, i) => bookcase(b, i)).join('') || '<p class="bare">No trees yet.</p>';
     host.classList.toggle('walk', !!O.room);
     for (const b of host.querySelectorAll('[data-mode]')) b.classList.toggle('on', (b.dataset.mode === 'room') === !!O.room);
-    const books = room.querySelectorAll('.mcl-book').length, sets = room.querySelectorAll('.mcl-set').length;
-    host.querySelector('.mcl-count').textContent = `${cs.length} case${cs.length === 1 ? '' : 's'} · ${books} books · ${sets} sets${find ? ` · ${room.querySelectorAll('.hit').length} found` : ''}`;
-    place(); desk();
+    host.querySelector('.mcl-count').textContent = `${cs.length} bookcase${cs.length === 1 ? '' : 's'} · ${room.querySelectorAll('.mcl-binder').length} binders · ${room.querySelectorAll('.mcl-book').length} books${find ? ` · ${room.querySelectorAll('.hit').length} found` : ''}`;
+    place(); drawReader();
   }
-  function place() {   // the reading room: cases on a circle around you
+  function place() {
     const room = host.querySelector('.mcl-room'); const list = [...room.querySelectorAll('.mcl-case')];
-    if (!O.room) { room.style.transform = ''; for (const c of list) { c.style.transform = ''; c.classList.remove('back'); } return; }
+    if (!O.room) { room.style.transform = ''; for (const c of list) { c.style.transform = ''; c.classList.remove('back', 'facing'); } return; }
     const n = Math.max(list.length, 6), step = 360 / n, R = Math.max(620, n * 560 / (2 * Math.PI));
-    room.style.setProperty('--R', R + 'px');
     room.style.transform = `translateZ(${R * 0.62}px) rotateY(${angle}deg)`;
-    list.forEach((c, i) => { c.style.transform = `rotateY(${-i * step}deg) translateZ(${-R}px)`; let d = ((i * step - angle) % 360 + 540) % 360 - 180; c.classList.toggle('back', Math.abs(d) > 100); c.classList.toggle('facing', Math.abs(d) < step / 2); });
+    list.forEach((c, i) => { c.style.transform = `rotateY(${-i * step}deg) translateZ(${-R}px)`; const d = ((i * step - angle) % 360 + 540) % 360 - 180; c.classList.toggle('back', Math.abs(d) > 100); c.classList.toggle('facing', Math.abs(d) < step / 2); });
   }
   function turn(dir) { const n = Math.max(host.querySelectorAll('.mcl-case').length, 6); const step = 360 / n; angle = Math.round(angle / step) * step + dir * step; place(); }
   function faceCase(i) { const n = Math.max(host.querySelectorAll('.mcl-case').length, 6); angle = i * (360 / n); place(); }
-  function pick(bid) { sel = bid; const b = S().branches.get(bid); M()._pick = b ? { id: b.note, bid } : null; dispatchEvent(new CustomEvent('mindcraft-pick')); for (const x of host.querySelectorAll('.sel')) x.classList.remove('sel'); for (const x of host.querySelectorAll(`[data-b="${bid}"]`)) x.classList.add('sel'); desk(); }
-  function desk() {
-    const d = host.querySelector('.mcl-desk'); const b = sel && S().branches.get(sel); const n = b && note(b.note); if (!n) { d.hidden = true; return; }
-    const text = (n.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-    const path = S().pathOf(b).map((p) => p.title).join(' › ');
-    d.innerHTML = `<div class="cover" style="--c:${spineColour(n, 0)}">${esc(M().iconOf(n.id))}</div><div class="txt"><b>${esc(n.title || 'Untitled')}</b><small>${esc(path)}</small><p>${esc(text.slice(0, 260))}${text.length > 260 ? '…' : text ? '' : '<i>An empty page.</i>'}</p></div>
-      <div class="btns"><button data-k="peek" title="Read it in a small window (Space)">👁 Peek</button><button data-k="open" title="Open its page (double-click)">📄 Open</button><button data-k="close" title="Put it back">×</button></div>`;
-    d.hidden = false;
+
+  // ---------------------------------------------------------------- the reader: the binder or book, open
+  function openReader(bid) {
+    const b = S().branches.get(bid); if (!b) return;
+    reader = { bid, at: bid, trail: [bid] };
+    M()._pick = { id: b.note, bid }; dispatchEvent(new CustomEvent('mindcraft-pick'));
+    for (const x of host.querySelectorAll('.mcl-hall .open')) x.classList.remove('open');
+    for (const x of host.querySelectorAll(`.mcl-hall [data-b="${bid}"]`)) x.classList.add('open');
+    drawReader(true);
+  }
+  function closeReader() { reader = null; for (const x of host.querySelectorAll('.mcl-hall .open')) x.classList.remove('open'); drawReader(); host.querySelector('.mcl-hall').focus({ preventScroll: true }); }
+  // the sections beside the one shown: flip through them with ‹ ›
+  function siblings() { const t = reader.trail; if (t.length < 2) return kids(S().branches.get(reader.bid).note); return kids(S().branches.get(t[t.length - 2]).note); }
+  function flip(d) {
+    if (!reader) return; const t = reader.trail;
+    if (t.length < 2) { const first = kids(S().branches.get(reader.bid).note)[0]; if (first && d > 0) { t.push(first.id); reader.at = first.id; drawReader(); } return; }
+    const sib = siblings(); const i = sib.findIndex((b) => b.id === reader.at); const nx = sib[i + d];
+    if (nx) { t[t.length - 1] = nx.id; reader.at = nx.id; } else if (d < 0) { t.pop(); reader.at = t[t.length - 1]; }
+    drawReader();
+  }
+  function drawReader(anim) {
+    const r = host.querySelector('.mcl-reader');
+    host.classList.toggle('reading', !!reader);
+    if (!reader || !S().branches.get(reader.at)) { reader = null; r.hidden = true; host.classList.remove('reading'); return; }
+    const top = S().branches.get(reader.bid), tn = note(top.note), at = S().branches.get(reader.at), an = note(at.note);
+    const binder = kids(tn.id).length > 0; const hue = hash(tn.id) % 360;
+    const crumbs = reader.trail.map((bid, i) => `<a data-trail="${i}" title="Back to ${esc(M().titleOf(S().branches.get(bid).note))}">${esc(M().titleOf(S().branches.get(bid).note))}</a>`).join('<span>›</span>');
+    // the tabs down the edge: the sections of what is open at this level
+    const levelOf = reader.trail.length < 2 ? top : S().branches.get(reader.trail[reader.trail.length - 2]);
+    const tabs = binder ? kids(levelOf.note) : [];
+    const subs = kids(an.id);
+    const body = (an.html || '').trim() || '<p class="empty">An empty page.</p>';
+    r.innerHTML = `<div class="rbar"><span class="kind">${binder ? '🗂 Binder' : '📖 Book'}</span><nav class="crumbs">${crumbs}</nav>
+        <button data-r="prev" title="The section before (PageUp)">‹</button><button data-r="next" title="The next section (PageDown)">›</button>
+        <button data-r="peek" title="Read it in a small window">👁 Peek</button><button data-r="open" title="Open it as a page to write in">📄 Open</button><button data-r="close" title="Close the binder (Esc)">×</button></div>
+      <div class="rbody${binder ? ' binder' : ' book'}" style="--h:${hue}">
+        ${binder ? `<div class="rings"><i></i><i></i><i></i></div>` : ''}
+        <article class="sheet"><h2>${esc(M().iconOf(an.id))} ${esc(an.title || 'Untitled')}</h2>
+          ${reader.at === reader.bid && binder ? `<div class="toc"><h4>In this binder</h4><ol>${kids(an.id).map((k) => `<li><a data-sec="${k.id}">${esc(M().titleOf(k.note))}</a>${kids(k.note).length ? ` <small>${kids(k.note).length} inside</small>` : ''}</li>`).join('')}</ol></div>` : ''}
+          <div class="content">${body}</div>
+          ${subs.length && reader.at !== reader.bid ? `<div class="toc"><h4>Sections inside “${esc(an.title)}”</h4><ol>${subs.map((k) => `<li><a data-sec="${k.id}">${esc(M().titleOf(k.note))}</a></li>`).join('')}</ol></div>` : ''}
+        </article>
+        ${binder ? `<div class="tabs">${tabs.slice(0, 60).map((k, i) => `<button data-sec="${k.id}" class="${reader.trail.includes(k.id) ? 'on' : ''}" style="--t:${(hue + i * 37) % 360}" title="${esc(M().titleOf(k.note))}">${esc(M().titleOf(k.note))}</button>`).join('')}${tabs.length > 60 ? `<span class="more">+${tabs.length - 60}</span>` : ''}</div>` : ''}
+      </div>`;
+    r.hidden = false; if (anim) { r.classList.remove('opening'); void r.offsetWidth; r.classList.add('opening'); }
+    const sh = r.querySelector('.sheet'); if (sh) sh.scrollTop = 0;
+  }
+  function goSection(bid) {   // a tab or a contents line: into it (as a deeper level when it is below what is shown)
+    const t = reader.trail; const b = S().branches.get(bid); if (!b) return;
+    const at = S().branches.get(reader.at);
+    if (b.parent === at.note) t.push(bid);                         // a section of the one shown: one level deeper
+    else { while (t.length > 1 && S().branches.get(t[t.length - 1]).parent !== b.parent) t.pop(); if (t.length > 1) t[t.length - 1] = bid; else t.push(bid); }
+    reader.at = bid; drawReader();
   }
   function onClick(e) {
     const m = e.target.closest('[data-mode]'); if (m) { O.room = m.dataset.mode === 'room'; save(); draw(); host.querySelector('.mcl-hall').focus({ preventScroll: true }); return; }
-    const t = e.target.closest('[data-turn]'); if (t) { if (!O.room) { O.room = true; save(); draw(); } turn(+t.dataset.turn); return; }
-    const k = e.target.closest('.mcl-desk [data-k]'); if (k) { const b = S().branches.get(sel); if (!b) return; if (k.dataset.k === 'peek' && window.MCPeek) MCPeek.show(b.note); if (k.dataset.k === 'open') { M().openBranch(b.id); M().view('page'); } if (k.dataset.k === 'close') { sel = null; draw(); } return; }
-    const lb = e.target.closest('[data-label]'); if (lb) { pick(lb.dataset.label); return; }
+    const tn = e.target.closest('[data-turn]'); if (tn) { if (!O.room) { O.room = true; save(); draw(); } turn(+tn.dataset.turn); return; }
+    const nl = e.target.closest('.mcl-reader a[href^="#n="]'); if (nl) { e.preventDefault(); if (window.MCPeek) MCPeek.show(nl.getAttribute('href').slice(3)); return; }
+    const rb = e.target.closest('[data-r]'); if (rb) { const k = rb.dataset.r; const at = reader && S().branches.get(reader.at);
+      if (k === 'close') closeReader(); if (k === 'prev') flip(-1); if (k === 'next') flip(1);
+      if (k === 'peek' && at && window.MCPeek) MCPeek.show(at.note); if (k === 'open' && at) { M().openBranch(at.id); M().view('page'); } return; }
+    const tr = e.target.closest('[data-trail]'); if (tr) { reader.trail = reader.trail.slice(0, +tr.dataset.trail + 1); reader.at = reader.trail[reader.trail.length - 1]; drawReader(); return; }
+    const sec = e.target.closest('[data-sec]'); if (sec) { goSection(sec.dataset.sec); return; }
     const f = e.target.closest('header[data-face]'); if (f && O.room) { faceCase(+f.dataset.face); return; }
-    const s = e.target.closest('[data-set]'); if (s) { const id = s.dataset.set; openSets.has(id) ? openSets.delete(id) : openSets.add(id); sel = id; draw(); return; }
-    const bk = e.target.closest('.mcl-book'); if (bk) pick(bk.dataset.b);
+    const it = e.target.closest('.mcl-hall [data-b]'); if (it) { if (reader && reader.bid === it.dataset.b) closeReader(); else openReader(it.dataset.b); }
   }
-  function onDbl(e) { const r = e.target.closest('.mcl-book,[data-label]'); if (!r) return; const bid = r.dataset.b || r.dataset.label; M().openBranch(bid); M().view('page'); }
-  addEventListener('keydown', (e) => { if (!host || host.hidden || host.closest('[hidden]') || e.target.closest('input,select,textarea,[contenteditable]')) return; if (e.key === ' ' && sel && host.contains(document.activeElement)) { const b = S().branches.get(sel); if (b && window.MCPeek) { e.preventDefault(); MCPeek.show(b.note); } } });
-  window.MCLibrary = { mount, draw, isMounted: () => !!host, turn: (d) => turn(d), state: () => ({ room: !!O.room, angle, cases: host ? host.querySelectorAll('.mcl-case').length : 0 }) };
+  function onDbl(e) { const r = e.target.closest('.mcl-hall [data-b]'); if (!r) return; M().openBranch(r.dataset.b); M().view('page'); }
+  window.MCLibrary = { mount, draw, isMounted: () => !!host, turn: (d) => turn(d), open: openReader, close: closeReader, state: () => ({ room: !!O.room, angle, reader: reader && { ...reader } }) };
 })();

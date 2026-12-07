@@ -257,8 +257,14 @@
   }
 
   // ------------------------------------------------------------------ opening a note
+  // Back / Forward, like a browser: every note you open and every view you switch to is a step
+  const back = [], fwd = [];
+  function remember() { if (!cur.branch) return; const top = back[back.length - 1]; if (top && top.b === cur.branch && top.v === view) return; back.push({ b: cur.branch, v: view }); if (back.length > 200) back.shift(); fwd.length = 0; drawNav(); }
+  function goHist(from, to) { const st = from.pop(); if (!st) return toast(from === back ? 'Nothing further back.' : 'Nothing further forward.'); to.push({ b: cur.branch, v: view }); if (S.branches.get(st.b)) { flushEdit(); view = st.v; openBranch(st.b, { hist: true }); saveUi(); } drawNav(); }
+  function drawNav() { $('#backBtn').disabled = !back.length; $('#fwdBtn').disabled = !fwd.length; }
   function openBranch(bid, o = {}) {
     const b = S.branches.get(bid); if (!b || !note(b.note)) return;
+    if (!o.hist && bid !== cur.branch) remember();
     flushEdit();
     cur = { note: b.note, branch: bid };
     for (const p of S.pathOf(b).slice(0, -1)) { const pb = S.placesOf(p.id).find((x) => S.pathOf(x)[0] === S.pathOf(b)[0]) || S.placesOf(p.id)[0]; if (pb) expanded.add(pb.id); }
@@ -307,7 +313,7 @@
   }));
   $('#title').addEventListener('input', () => { const n = note(cur.note); n.title = $('#title').value; S.saveNote(n); clearTimeout(drawTree.t); drawTree.t = setTimeout(drawTree, 250); });
   $('#title').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); editor?.focus(); } });
-  for (const v of document.querySelectorAll('.mc-views button')) v.addEventListener('click', () => { flushEdit(); view = v.dataset.view; saveUi(); drawPage(); });
+  for (const v of document.querySelectorAll('.mc-views button')) v.addEventListener('click', () => { flushEdit(); if (v.dataset.view !== view) remember(); view = v.dataset.view; saveUi(); drawPage(); });
 
   // ------------------------------------------------------------------ the page: Craft editor + [[links]]
   function makeEditor() {
@@ -649,6 +655,16 @@
     }
   });
   // Undo / Redo: the buttons, and Ctrl+Z / Ctrl+Y anywhere except while typing in a box or the page (those keep their own undo)
+  $('#backBtn').addEventListener('click', () => goHist(back, fwd)); $('#fwdBtn').addEventListener('click', () => goHist(fwd, back));
+  addEventListener('keydown', (e) => { if (e.altKey && !e.ctrlKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.target.closest('input, textarea, [contenteditable="true"]')) { e.preventDefault(); e.key === 'ArrowLeft' ? goHist(back, fwd) : goHist(fwd, back); } });
+  addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); goHist(back, fwd); } if (e.button === 4) { e.preventDefault(); goHist(fwd, back); } });
+  // web links inside notes: Ctrl+click opens them in a new tab; a plain click never takes MindCraft away
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a[href]'); if (!a || a.closest('.mc-ribbon')) return; const h = a.getAttribute('href') || '';
+    if (h.startsWith('#') || a.dataset.n || a.dataset.b || a.dataset.peek) return;
+    if (!a.closest('.mc-editor, .mcp-win, .mcl-desk, .mcg-card, #page')) return;
+    e.preventDefault(); if (e.ctrlKey || e.metaKey || !a.closest('[contenteditable="true"]')) window.open(a.href, '_blank', 'noopener'); else toast('Ctrl+click opens the link in a new tab.');
+  }, true);
   const doUndo = () => { flushEdit(); if (!S.undo()) toast('Nothing to undo.'); };
   const doRedo = () => { if (!S.redo()) toast('Nothing to redo.'); };
   $('#undoBtn').addEventListener('click', doUndo); $('#redoBtn').addEventListener('click', doRedo);
@@ -665,7 +681,7 @@
     if (window.CraftAccount) CraftAccount.button($('#acct')); else $('#acct').hidden = true;
     await S.load(); ensureForest(); drawSaved();
     if (location.hash === '#receive' && window.opener) window.opener.postMessage({ type: 'mindcraft-ready' }, '*');   // only says “ready”, nothing else
-    window.MindCraft = { open: openNote, today, search: (q) => { $('#q').value = q; search(q); }, store: S, addTree, plantBush, sproutFrom, view: (v) => { flushEdit(); view = v; saveUi(); drawPage(); } };
+    window.MindCraft = { open: openNote, today, search: (q) => { $('#q').value = q; search(q); }, store: S, addTree, plantBush, sproutFrom, view: (v) => { flushEdit(); if (v !== view) remember(); view = v; saveUi(); drawPage(); } };
     // the command layer the ribbon, the peek windows (and an AI) use: every button is one of these
     Object.assign(window.MindCraft, {
       cur: () => ({ ...cur, view }), openBranch, newNoteIn, newBelow: () => { const b = S.branches.get(cur.branch); if (!b || b.parent === 'root') return newNoteIn(cur.note); const nn = S.newNote({ title: '' }); const nb = S.place(nn.id, b.parent, b.pos + 1); S.saveTree(); view = 'page'; openBranch(nb.id, { focusTitle: true }); },
@@ -680,7 +696,7 @@
       checklist: () => { if (view !== 'page' || !editor) return toast('Open a page first.'); editor.focus(); document.execCommand('insertHTML', false, '<ul class="todo-list"><li><label class="todo-list__label"><input type="checkbox"> </label></li></ul>'); onEdit(); },
       stamp: () => { if (view !== 'page' || !editor) return toast('Open a page first.'); editor.focus(); document.execCommand('insertText', false, new Date().toLocaleString() + ' '); onEdit(); },
       side: () => document.body.classList.toggle('side-hidden'),
-      grove: () => grove, rowMenu, undo: doUndo, redo: doRedo, tops: () => topOrder().map((b) => b.note), linksOf: (id) => linksIn(note(id) || {}), relLinks, treeLinks, view_: () => view,
+      grove: () => grove, rowMenu, undo: doUndo, redo: doRedo, back: () => goHist(back, fwd), forward: () => goHist(fwd, back), inBush: (bid) => { const b = S.branches.get(bid); return !!(b && inBush(b)); }, topOf: (bid) => { const b = S.branches.get(bid); return b ? S.pathOf(b)[0] : null; }, tops: () => topOrder().map((b) => b.note), linksOf: (id) => linksIn(note(id) || {}), relLinks, treeLinks, view_: () => view,
     });
     const b = ui.open && S.branches.get(ui.open);
     if (b && note(b.note) && !note(b.note).trashed) openBranch(b.id);
