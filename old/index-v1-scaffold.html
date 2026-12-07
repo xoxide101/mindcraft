@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MindCraft</title>
+<link rel="stylesheet" href="css/mindcraft.css">
+</head>
+<body>
+<header><b>MindCraft</b>
+  <button id="new">+ Item</button>
+  <button id="export">Export</button>
+  <label class="imp">Import<input id="import" type="file" accept=".json" hidden></label>
+</header>
+<main>
+  <aside>
+    <input id="q" placeholder="Search items">
+    <ul id="list"></ul>
+  </aside>
+  <section id="editor" hidden>
+    <input id="title" placeholder="Title">
+    <select id="kind"><option>note</option><option>idea</option><option>project</option><option>document</option></select>
+    <textarea id="body" placeholder="Write here. Use [[Title]] to link to another item."></textarea>
+    <div class="links">
+      <h4>Connections</h4>
+      <ul id="links"></ul>
+      <select id="ltype"><option>related</option><option>part of</option><option>blocks</option></select>
+      <select id="ltarget"></select>
+      <button id="addlink">Link</button>
+    </div>
+    <button id="del" class="danger">Delete</button>
+  </section>
+  <section id="mapwrap"><svg id="map"></svg></section>
+</main>
+<script src="js/mindcraft.js"></script>
+</body>
+</html>

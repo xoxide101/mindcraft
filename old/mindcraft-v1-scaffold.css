@@ -1,0 +1,19 @@
+*{box-sizing:border-box}
+body{margin:0;font:14px system-ui,sans-serif;background:#14161a;color:#e6e6e6;display:flex;flex-direction:column;height:100vh}
+header{display:flex;gap:8px;align-items:center;padding:8px 12px;background:#1d2026}
+button,select,input,textarea,.imp{background:#252932;color:inherit;border:1px solid #3a3f4b;border-radius:4px;padding:6px}
+button,.imp{cursor:pointer}
+.danger{color:#ff8080}
+main{flex:1;display:grid;grid-template-columns:240px minmax(280px,1fr) 2fr;min-height:0}
+aside{border-right:1px solid #2a2e37;padding:8px;overflow:auto}
+aside input{width:100%;margin-bottom:8px}
+ul{list-style:none;margin:0;padding:0}
+#list li{padding:6px;cursor:pointer;border-radius:4px}
+#list li.on,#list li:hover{background:#252932}
+#editor{padding:8px;display:flex;flex-direction:column;gap:8px;overflow:auto}
+#body{flex:1;min-height:200px;white-space:pre-wrap;line-height:1.6}
+#mapwrap{min-width:0}
+#map{width:100%;height:100%}
+#map text{fill:#e6e6e6;font-size:11px;pointer-events:none}
+#map circle{cursor:pointer}
+@media(max-width:800px){main{grid-template-columns:1fr}#mapwrap{height:50vh}}

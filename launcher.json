@@ -1,0 +1,10 @@
+{
+ "name": "MindCraft",
+ "icon": "🌳",
+ "about": "Your mind as a tree of notes",
+ "details": "Notes as a knowledge tree: every person and AI grows their own tree in one forest, and trees touch where they share a note. Trilium notes come in as a bush, kept in their own shape, to graft from. Page, cards, grown tree and forest views; journal, tags, links, history.",
+ "group": "Think and organise",
+ "order": 40,
+ "entry": "index.html",
+ "status": "alpha"
+}
