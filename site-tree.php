@@ -18,40 +18,41 @@ $SKIP_DIRS = ['node_modules', 'vendor', 'data', 'private', 'models', 'upstream',
               'sites', 'engines', 'build', 'bench', 'logs', 'cache', 'tmp', 'temp', 'backups', 'backup', 'phpmyadmin', 'cgi-bin'];
 $EXT = '/\.(html?|php|md|m?js|css)$/i';
 $SECRET = '/(^|[-_.])(config|settings?|secrets?|credentials?|passwords?|private)([-_.]|$)|\.server\.php$|\.account\.php$|^env\b/i';
-$MAX = 6000; $PER_DIR = 500; $DEPTH = 8; $VISITS = 15000;   // (folders looked into: build output can hold tens of thousands)
+$MAX = 6000; $PER_DIR = 500; $DEPTH = 8; $VISITS = 20000;   // (folders looked into: build output can hold tens of thousands)
 
 $parts = array_values(array_filter(explode('/', $path), 'strlen'));
 foreach ($parts as $p) if ($p[0] === '.' || $p[0] === '_' || $p[0] === '@' || in_array(strtolower($p), $SKIP_DIRS, true)) { http_response_code(403); echo '{"error":"not listed"}'; exit; }
 $base = $doc . ($parts ? '/' . implode('/', $parts) : '');
 if (!is_dir($base)) { http_response_code(404); echo '{"error":"no such folder"}'; exit; }
 
-$files = []; $dirs = []; $cut = [];
-// a folder is listed only when it holds pages, scripts or styles somewhere inside (returns how many)
-$walk = function (string $rel, int $depth) use (&$walk, &$files, &$dirs, &$cut, &$VISITS, $base, $SKIP_DIRS, $EXT, $SECRET, $MAX, $PER_DIR, $DEPTH): int {
+$files = []; $seen = []; $cut = [];
+// level by level (every app's top before anyone's deep build output), so a cut only trims the deepest corners
+$queue = [['', 0]]; $qi = 0;
+while ($qi < count($queue)) {
+  [$rel, $depth] = $queue[$qi++];
+  if (--$VISITS < 0) { if (count($cut) < 60) $cut[] = $rel === '' ? '(top)' : $rel; continue; }
   $abs = $base . ($rel === '' ? '' : '/' . $rel);
-  if (--$VISITS < 0) { if (count($cut) < 60) $cut[] = $rel; return 0; }
-  $names = @scandir($abs); if ($names === false) return 0;
-  $n = 0; $found = 0;
+  $names = @scandir($abs); if ($names === false) continue;
+  $n = 0;
   foreach ($names as $f) {
     if ($f === '.' || $f === '..' || $f[0] === '.' || $f[0] === '_' || $f[0] === '@') continue;
-    if (count($files) >= $MAX) { if (count($cut) < 60) $cut[] = $rel === '' ? '(top)' : $rel; return $found; }
     $r = $rel === '' ? $f : "$rel/$f"; $a = "$abs/$f";
     if (is_dir($a)) {
       if (in_array(strtolower($f), $SKIP_DIRS, true)) continue;
       if ($depth >= $DEPTH) { if (count($cut) < 60) $cut[] = $r; continue; }
-      $at = count($dirs); $dirs[] = $r; $k = $walk($r, $depth + 1);
-      if ($k === 0) array_splice($dirs, $at, 1); else $found += $k;
-      continue;
+      $queue[] = [$r, $depth + 1]; continue;
     }
     if (!preg_match($EXT, $f) || preg_match($SECRET, $f)) continue;
+    if (count($files) >= $MAX) { if (count($cut) < 60) $cut[] = $rel === '' ? '(top)' : $rel; break; }
     if (++$n > $PER_DIR) { if (count($cut) < 60) $cut[] = $rel === '' ? '(top)' : $rel; break; }
     $s = @filesize($a); $e = ['p' => $r, 's' => $s === false ? 0 : $s, 'm' => (int) @filemtime($a)];
     if (preg_match('/\.(m?js|css)$/i', $f) && $s !== false && $s <= 4 * 1024 * 1024) $e['h'] = substr((string) @sha1_file($a), 0, 16);
-    $files[] = $e; $found++;
+    $files[] = $e;
   }
-  return $found;
-};
-$walk('', 0);
+}
+// a folder is listed only when it holds pages, scripts or styles somewhere inside
+foreach ($files as $e) { $d = $e['p']; while (($i = strrpos($d, '/')) !== false) { $d = substr($d, 0, $i); if (isset($seen[$d])) break; $seen[$d] = true; } }
+$dirs = array_keys($seen); sort($dirs);
 
 // launcher.json (the Craft launcher's card for a folder): its name, icon, group and start page
 $launch = [];
