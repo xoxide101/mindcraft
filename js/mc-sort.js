@@ -14,7 +14,7 @@
   'use strict';
   const M = () => window.MindCraft, S = () => M().store;
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const STOP = new Set('the and for are but not you all any can had her was one our out has him his how its may new now old see two way who did get let put say she too use that with have this will your from they know want been good much some time very when come here just like long make many more only over such take than them well were what into also each made most then there these those their which would about after again could every first other should still think where while being under while because through before between does doing down during few further itself more once same than very off yes yet own why don isn thing things really back went even need make made said each ever lot lots https http www com html nbsp quot amp'.split(' '));
+  const STOP = new Set('the and for are but not you all any can had her was one our out has him his how its may new now old see two way who did get let put say she too use that with have this will your from they know want been good much some time very when come here just like long make many more only over such take than them well were what into also each made most then there these those their which would about after again could every first other should still think where while being under while because through before between does doing down during few further itself more once same than very off yes yet own why don isn thing things really back went even need make made said each ever lot lots https http www com html nbsp quot amp wikipedia wiki'.split(' '));
   const LEARN = 'mindcraft-sort-learn', LOG = 'mindcraft-sort-log', OPT = 'mindcraft-sort';
   const learn = JSON.parse(localStorage.getItem(LEARN) || '{"w":{},"no":{}}');
   const saveLearn = () => localStorage.setItem(LEARN, JSON.stringify(learn));
@@ -57,9 +57,11 @@
       if (!placed.has(n.id)) continue;
       const list = []; for (const w of words(n.title)) list.push([w, 6]);
       const tags = new Map();
-      const walk = (id, d) => { for (const kid of kids.get(id) || []) { const k = note(kid); if (!k) continue; for (const x of bag(k, true)) list.push(x); for (const t of userTags(k)) tags.set(t, (tags.get(t) || 0) + 1); if (d < 1) walk(k.id, d + 1); } };
+      // its own notes count fully, the notes one level further down much less (else a parent looks like everything)
+      const walk = (id, d) => { for (const kid of kids.get(id) || []) { const k = note(kid); if (!k) continue; for (const [w, c] of bag(k, true)) list.push([w, d ? c * 0.3 : c]); for (const t of userTags(k)) tags.set(t, (tags.get(t) || 0) + 1); if (d < 1) walk(k.id, d + 1); } };
       walk(n.id, 0);
-      folders.push({ id: n.id, v: vec(list, idf), tags, size: ks.length });
+      const sub = ks.filter((k) => (kids.get(k) || []).length).length;   // a folder of folders is too general a place
+      folders.push({ id: n.id, v: vec(list, idf), tags, size: ks.length, general: ks.length ? sub / ks.length : 0 });
       if (folders.length > 4000) break;
     }
     idx = { idf, folders, kids }; return idx;
@@ -80,7 +82,8 @@
       shared.sort((a, b) => b[1] - a[1]); if (shared.length) why.push('shares ' + shared.slice(0, 4).map((x) => '“' + x[0] + '”').join(', '));
       let tb = 0; for (const t of tg) if (f.tags.has(t)) { tb += 0.12; why.push('#' + t + ' (' + f.tags.get(t) + ' there)'); } score += Math.min(0.36, tb);
       let lb = 0; for (const [w] of v) { const c = learn.w[w] && learn.w[w][f.id]; if (c) lb += Math.min(5, c) * 0.015; } if (lb > 0.01) { score += Math.min(0.3, lb); why.push('like notes you sorted there before'); }
-      if (score < 0.06) continue;
+      score *= 1 - 0.55 * f.general;
+      if (score < 0.03) continue;
       out.push({ id: f.id, score, why: why.join(' · '), here: here.has(f.id) });
     }
     out.sort((a, b) => b.score - a.score);
@@ -136,6 +139,9 @@
       <span class="mcs2-modes" role="group" aria-label="Show as"><button data-mode="list" title="Every unsorted note with its suggestions">☰ List</button><button data-mode="stack" title="One card at a time, like sorting mail: keys 1 2 3">🂠 Stack</button></span>
       <button data-a="add" title="Paste or type information: one note, or one per paragraph or line">＋ Add to Unsorted</button>
       <button data-a="files" title="Bring in text files (.txt .md .html .csv): each becomes a note in Unsorted">📂 Files…</button>
+      <button data-a="web" title="Bring in an organised dataset from Wikipedia: as folders, or as a sorting test to see how well MindCraft sorts">🌐 From the web…</button>
+      <button data-a="site" title="A website: start at its index.html, follow the links, see its map and plan changes">🗂 A website…</button>
+      <button data-a="score" title="Sorting test: how often the top suggestion is the folder Wikipedia’s editors chose">📊 Score</button>
       <button data-a="pencilAll" title="Pencil in the best suggestion for every unsorted note: nothing moves yet, you see them first">✏ Pencil in best guesses</button>
       <button data-a="review" title="See every pencilled place, tick what to keep, then commit">👁 Preview &amp; commit</button>
       <button data-a="groups" title="Find unsorted notes that belong together and offer a new folder for each group">🧩 Spot groups</button>
@@ -241,6 +247,9 @@
     if (e.target.matches('[data-all]')) { for (const x of host.querySelectorAll('[data-rv]')) x.checked = e.target.checked; return; }
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'add') addText();
+    if (a === 'web' && window.MCWeb) { groupsShown = null; MCWeb.open(host.querySelector('.mcs2-body'), () => draw()); }
+    if (a === 'score' && window.MCWeb) showScore();
+    if (a === 'site' && window.MCSite) { groupsShown = null; MCSite.open(host.querySelector('.mcs2-body'), () => draw()); }
     if (a === 'files') host.querySelector('.mcs2-file').click();
     if (a === 'pencilAll') { let k = 0; for (const b of inTray()) { const s = suggest(b.note)[0]; if (s && !pencils(b.note).some((p) => p.parent === s.id)) { const nb = S().place(b.note, s.id); nb.pencil = true; k++; } } S().saveTree(); after(); M().toast(k ? `${k} pencilled in. Nothing has moved: 👁 Preview & commit when ready (Ctrl+Z rubs them all out).` : 'No good guesses to pencil in.'); }
     if (a === 'review') review();
@@ -250,6 +259,14 @@
     if (a === 'groups') { groupsShown = spotGroups(); draw(); }
     if (a === 'closeGroups') { groupsShown = null; draw(); }
     if (a === 'log') showLog();
+  }
+  function showScore() {
+    const r = MCWeb.score(); const body = host.querySelector('.mcs2-body'); const pct = (a, b) => (b ? Math.round(a / b * 100) + '%' : '—');
+    if (!r.total && !r.done) return M().toast('No sorting test yet: 🌐 From the web… › “as a sorting test”.');
+    body.innerHTML = `<div class="mcs2-review"><h3>📊 Sorting test <button data-a="closeReview">× Close</button></h3>
+      <p>The test notes came from Wikipedia with the folder its editors chose kept aside. This is how MindCraft does against them.</p>
+      <div class="mcs2-score"><div><b>${pct(r.top, r.total)}</b><span>top suggestion right<br>(${r.top} of ${r.total} still unsorted)</span></div><div><b>${pct(r.near, r.total)}</b><span>right folder somewhere in its 3 suggestions</span></div><div><b>${pct(r.doneRight, r.done)}</b><span>of the ${r.done} you sorted went where Wikipedia has them</span></div></div>
+      <p class="dim">Wikipedia’s own folders overlap (an article can fit two), so 100% isn’t the goal: look at the misses in the list and judge if they are wrong or just another good place. Each ✓ and ✕ you give teaches it, so run Score again after sorting some.</p></div>`;
   }
   const draw2 = () => { const c = host.querySelector('.mcs2-count'); const items = inTray(); c.textContent = `📥 ${items.length} unsorted · ✏ ${allPencils().length} pencilled`; };
   function newFolderFor(ids, name) {

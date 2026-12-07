@@ -628,3 +628,18 @@ html, body { overflow-x: hidden; }
 .mcf-tile.pencil { border: 1px dashed #c08a1a; }
 .pen-act button { border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 0 6px; cursor: pointer; font-size: 12px; font-style: normal; }
 .pen-act button[data-pok] { color: #1a7f37; } .pen-act button[data-pno] { color: var(--warn); }
+.mcw { border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: #f7faff; font-size: 13px; }
+.mcw h3 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: center; }
+.mcw h3 button { margin-left: auto; }
+.mcw .dim, .mcs2-review .dim { color: var(--ink3); }
+.mcw .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.mcw .row label { display: inline-flex; align-items: center; gap: 4px; }
+.mcw input.cat { width: 240px; font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
+.mcw input[type=number] { width: 56px; font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; }
+.mcw .ex a { color: var(--accent); cursor: pointer; }
+.mcw .subs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 10px; max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 6px; background: #fff; }
+.mcw .say { margin-top: 4px; }
+.mcs2-score { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0 12px; }
+.mcs2-score > div { flex: 1 1 150px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; text-align: center; background: #fbfcfe; }
+.mcs2-score b { display: block; font-size: 28px; color: var(--accent); }
+.mcs2-score span { color: var(--ink2); font-size: 12px; }
