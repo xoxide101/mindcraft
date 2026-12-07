@@ -158,6 +158,7 @@
     redraw(); M().toast('Formatting cleared: back to the theme’s look.');
   }
   function undo() {
+    if (M().undo) return M().undo();   // one Undo for everything now (MCStore keeps the steps)
     const last = undoStack.pop(); if (!last) return M().toast('Nothing to undo in the formatting.');
     for (const { id, tags } of last) { const n = note(id); if (n) { n.tags = tags; S().saveNote(n); } }
     redraw(); M().toast('Undone.');

@@ -42,7 +42,7 @@
       else if (k === 'treeAt') treeAt = vals[i] || '';
     });
     if (!notes.has('root')) { notes.set('root', { id: 'root', title: 'My notes', type: 'text', html: '', tags: [], relations: [], files: [], created: now(), modified: now() }); await idbPut('n.root', notes.get('root')); }
-    acctWatch();
+    resetShadow(); acctWatch();
   }
 
   // ---- saving: the browser at once; the account a moment later (one send per note, the tree as one) ----
@@ -68,10 +68,41 @@
   }
   function setStatus(s) { if (s !== status) { status = s; emit('status', s); } }
 
-  function saveNote(n, { quiet } = {}) { if (!quiet) n.modified = now(); notes.set(n.id, n); idbPut('n.' + n.id, n); queue('n.' + n.id); emit('note', n.id); }
+  // ---- Undo / Redo for everything: each save is compared with how it was last time (a shadow copy), and changes that come
+  // together (one move, one paste, typing in one note) become one step. Undo puts the 'before' back; Redo the 'after'. ----
+  const shadowN = new Map(); let shadowT = '[]'; const undoS = [], redoS = []; let stepAt = 0, stepNote = '', replaying = false;
+  const snapTree = () => JSON.stringify([...branches.values()]);
+  function resetShadow() { shadowN.clear(); for (const [id, n] of notes) shadowN.set(id, JSON.stringify(n)); shadowT = snapTree(); }
+  function record(kind, id, after) {
+    if (replaying) return;
+    const before = kind === 'tree' ? shadowT : shadowN.get(id);
+    if (kind === 'tree') shadowT = after; else shadowN.set(id, after);
+    if (before === after) return;
+    const t = Date.now(); let step = undoS[undoS.length - 1];
+    const typing = kind === 'note' && stepNote === id && t - stepAt < 2000;
+    if (!step || (t - stepAt > 450 && !typing)) { step = { at: t, changes: new Map() }; undoS.push(step); if (undoS.length > 200) undoS.shift(); }
+    const key = kind === 'tree' ? 'tree' : 'n.' + id;
+    if (step.changes.has(key)) step.changes.get(key).after = after; else step.changes.set(key, { before, after });
+    stepAt = t; stepNote = kind === 'note' ? id : ''; redoS.length = 0; emit('history');
+  }
+  function apply(step, which) {
+    replaying = true;
+    try {
+      for (const [key, ch] of step.changes) {
+        const v = ch[which];
+        if (key === 'tree') { branches.clear(); for (const b of JSON.parse(v)) branches.set(b.id, b); shadowT = v; treeAt = now(); idbPut('tree', [...branches.values()]); idbPut('treeAt', treeAt); queue('tree'); }
+        else { const id = key.slice(2); if (v === undefined) { notes.delete(id); shadowN.delete(id); idbDel(key); queue(key); } else { const n = JSON.parse(v); notes.set(id, n); shadowN.set(id, v); idbPut(key, n); queue(key); } }
+      }
+    } finally { replaying = false; }
+    stepAt = 0; emit('undo', which);
+  }
+  function undo() { const st = undoS.pop(); if (!st) return false; apply(st, 'before'); redoS.push(st); emit('history'); return true; }
+  function redo() { const st = redoS.pop(); if (!st) return false; apply(st, 'after'); undoS.push(st); emit('history'); return true; }
+
+  function saveNote(n, { quiet } = {}) { if (!quiet) n.modified = now(); notes.set(n.id, n); record('note', n.id, JSON.stringify(n)); idbPut('n.' + n.id, n); queue('n.' + n.id); emit('note', n.id); }
   let treeTimer = 0;
-  function saveTree() { treeAt = now(); clearTimeout(treeTimer); treeTimer = setTimeout(() => { idbPut('tree', [...branches.values()]); idbPut('treeAt', treeAt); queue('tree'); }, 150); emit('tree'); }
-  async function dropNote(id) { notes.delete(id); revs.delete(id); await idbDel('n.' + id); await idbDel('r.' + id); queue('n.' + id); }
+  function saveTree() { treeAt = now(); record('tree', null, snapTree()); clearTimeout(treeTimer); treeTimer = setTimeout(() => { idbPut('tree', [...branches.values()]); idbPut('treeAt', treeAt); queue('tree'); }, 150); emit('tree'); }
+  async function dropNote(id) { notes.delete(id); revs.delete(id); shadowN.delete(id); await idbDel('n.' + id); await idbDel('r.' + id); queue('n.' + id); }
 
   // ---- pulling from the account when you log in: the newer copy of each note wins; nothing is thrown away ----
   let who = '';
@@ -114,7 +145,7 @@
       for (const id of notes.keys()) if (!all || !all['n.' + id]) queue('n.' + id);
       queue('tree');   // (sends the merged tree, with its time, back up)
       setStatus('account');
-      if (changed) emit('reload');
+      if (changed) { resetShadow(); undoS.length = redoS.length = 0; emit('history'); emit('reload'); }
     } catch (e) { setStatus(e && e.status === 403 ? 'not-allowed' : 'offline'); }
   }
 
@@ -150,5 +181,5 @@
     return false;
   }
 
-  window.MCStore = { load, notes, branches, revs, uid, now, saveNote, saveTree, dropNote, addRevision, kidsOf, placesOf, pathOf, newNote, place, isInside, pull, on: (f) => listeners.add(f), status: () => status, acctOn };
+  window.MCStore = { undo, redo, canUndo: () => undoS.length > 0, canRedo: () => redoS.length > 0, resetShadow, load, notes, branches, revs, uid, now, saveNote, saveTree, dropNote, addRevision, kidsOf, placesOf, pathOf, newNote, place, isInside, pull, on: (f) => listeners.add(f), status: () => status, acctOn };
 })();

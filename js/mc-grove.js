@@ -523,7 +523,6 @@
       const n = byKey.get(sel); const { w, h } = view();
       if ((e.ctrlKey || e.metaKey) && window.MCStyle) {
         const k = e.key.toLowerCase();
-        if (k === 'z' && !e.shiftKey) { e.preventDefault(); MCStyle.undo(); return; }
         if (e.shiftKey && k === 'c') { e.preventDefault(); MCStyle.copyStyle(); return; }
         if (e.shiftKey && k === 'v') { e.preventDefault(); MCStyle.pasteStyle(); return; }
       }

@@ -272,10 +272,16 @@
     $('#title').value = n.title || '';
     drawCrumbs(); drawMeta();
     for (const v of document.querySelectorAll('.mc-views button')) v.classList.toggle('on', v.dataset.view === view);
-    document.body.classList.toggle('mc-wide', view === 'tree' || view === 'forest');
+    const wide = ['tree', 'forest', 'folders', 'graph', 'g3d', 'library'].includes(view);
+    document.body.classList.toggle('mc-wide', wide);
     $('#viewPage').hidden = view !== 'page'; $('#viewCards').hidden = view !== 'cards'; $('#viewMap').hidden = !(view === 'tree' || view === 'forest');
+    $('#viewFolders').hidden = view !== 'folders'; $('#viewGraph').hidden = !(view === 'graph' || view === 'g3d'); $('#viewLibrary').hidden = view !== 'library';
+    if (window.MCGraph) MCGraph.pause(!(view === 'graph' || view === 'g3d'));
     if (view === 'page') { if (!editor) makeEditor(); editor.setHtml(n.html || ''); dirty = false; drawBelow(); }
     else if (view === 'cards') drawCards();
+    else if (view === 'folders') { if (!MCFolders.isMounted()) MCFolders.mount($('#viewFolders')); MCFolders.draw(); }
+    else if (view === 'graph' || view === 'g3d') { if (!MCGraph.isMounted()) MCGraph.mount($('#viewGraph')); MCGraph.show(view === 'g3d' ? '3d' : '2d'); }
+    else if (view === 'library') { if (!MCLibrary.isMounted()) MCLibrary.mount($('#viewLibrary')); MCLibrary.draw(); }
     else drawGrown(view);
   }
   function drawCrumbs() {
@@ -631,6 +637,22 @@
     if (what === 'status') drawSaved();
     if (what === 'reload') { ensureForest(); refresh(); toast('Your notes from your account are here.'); }
     if (what === 'error') toast(data, 6000);
+    if (what === 'history') { $('#undoBtn').disabled = !S.canUndo(); $('#redoBtn').disabled = !S.canRedo(); }
+    if (what === 'undo') {
+      if (!cur.branch || !S.branches.get(cur.branch) || !note(cur.note) || note(cur.note).trashed) { const b = cur.note && S.placesOf(cur.note)[0]; const me = myTree(); const mb = b || (me && S.placesOf(me.id)[0]); if (mb) { cur.branch = mb.id; cur.note = mb.note; } }
+      if (editor && view === 'page') dirty = false;
+      refresh(); if (window.MCGraph && (view === 'graph' || view === 'g3d')) MCGraph.show(view === 'g3d' ? '3d' : '2d');
+      toast(data === 'before' ? 'Undone. (Redo: Ctrl+Y)' : 'Done again.');
+    }
+  });
+  // Undo / Redo: the buttons, and Ctrl+Z / Ctrl+Y anywhere except while typing in a box or the page (those keep their own undo)
+  const doUndo = () => { flushEdit(); if (!S.undo()) toast('Nothing to undo.'); };
+  const doRedo = () => { if (!S.redo()) toast('Nothing to redo.'); };
+  $('#undoBtn').addEventListener('click', doUndo); $('#redoBtn').addEventListener('click', doRedo);
+  addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return; const k = e.key.toLowerCase(); if (k !== 'z' && k !== 'y') return;
+    if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+    e.preventDefault(); if (k === 'y' || e.shiftKey) doRedo(); else doUndo();
   });
   addEventListener('beforeunload', flushEdit);
   document.addEventListener('visibilitychange', () => { if (document.hidden) flushEdit(); });
@@ -639,9 +661,6 @@
   ready = (async function start() {
     if (window.CraftAccount) CraftAccount.button($('#acct')); else $('#acct').hidden = true;
     await S.load(); ensureForest(); drawSaved();
-    const b = ui.open && S.branches.get(ui.open);
-    if (b && note(b.note) && !note(b.note).trashed) openBranch(b.id);
-    else { const me = myTree(); const mb = me && S.placesOf(me.id)[0]; if (mb) { view = 'forest'; openBranch(mb.id); } else { drawTree(); showStart(); } }
     if (location.hash === '#receive' && window.opener) window.opener.postMessage({ type: 'mindcraft-ready' }, '*');   // only says “ready”, nothing else
     window.MindCraft = { open: openNote, today, search: (q) => { $('#q').value = q; search(q); }, store: S, addTree, plantBush, sproutFrom, view: (v) => { flushEdit(); view = v; saveUi(); drawPage(); } };
     // the command layer the ribbon, the peek windows (and an AI) use: every button is one of these
@@ -658,8 +677,11 @@
       checklist: () => { if (view !== 'page' || !editor) return toast('Open a page first.'); editor.focus(); document.execCommand('insertHTML', false, '<ul class="todo-list"><li><label class="todo-list__label"><input type="checkbox"> </label></li></ul>'); onEdit(); },
       stamp: () => { if (view !== 'page' || !editor) return toast('Open a page first.'); editor.focus(); document.execCommand('insertText', false, new Date().toLocaleString() + ' '); onEdit(); },
       side: () => document.body.classList.toggle('side-hidden'),
-      grove: () => grove,
+      grove: () => grove, rowMenu, undo: doUndo, redo: doRedo, tops: () => topOrder().map((b) => b.note), linksOf: (id) => linksIn(note(id) || {}), relLinks, treeLinks, view_: () => view,
     });
+    const b = ui.open && S.branches.get(ui.open);
+    if (b && note(b.note) && !note(b.note).trashed) openBranch(b.id);
+    else { const me = myTree(); const mb = me && S.placesOf(me.id)[0]; if (mb) { view = 'forest'; openBranch(mb.id); } else { drawTree(); showStart(); } }
     window.dispatchEvent(new CustomEvent('mindcraft-ready'));
   })();
 })();
