@@ -49,7 +49,7 @@
     w.querySelector('.ic').textContent = m.iconOf(id); w.querySelector('.t').textContent = n.title || 'Untitled'; w.querySelector('.t').title = n.title || '';
     const places = S.placesOf(id);
     w.querySelector('.crumbs').innerHTML = places.map((b) => S.pathOf(b).slice(0, -1).map((p) => `<a data-peek="${p.id}" title="Peek at ${esc(p.title)}">${esc(p.title)}</a>`).join(' › ')).join('<span class="or"> · also in </span>') || '<i>Not in any tree (Trash?)</i>';
-    w.querySelector('.chips').innerHTML = (n.tags || []).filter((t) => !['tree', 'bush'].includes(t.name)).map((t) => `<span class="mc-chip">#${esc(t.name)}${t.value ? '=' + esc(t.value) : ''}</span>`).join('');
+    w.querySelector('.chips').innerHTML = (n.tags || []).filter((t) => !['tree', 'bush'].includes(t.name) && !(window.MCStyle && MCStyle.isStyleTag(t.name))).map((t) => `<span class="mc-chip">#${esc(t.name)}${t.value ? '=' + esc(t.value) : ''}</span>`).join('');
     w.querySelector('.body').innerHTML = n.html || '<p></p>';
     const kids = S.kidsOf(id), back = [...S.notes.values()].filter((x) => !x.trashed && x.id !== id && ((x.html || '').includes(`#n=${id}"`) || (x.relations || []).some((r) => r.to === id && r.name === 'link')));
     const out = (n.relations || []).filter((r) => r.name === 'link' && S.notes.get(r.to));

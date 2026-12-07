@@ -26,7 +26,10 @@
   function treeOfBranch(b) { const p = S.pathOf(b); return p[0] || null; }
   function treesOfNote(id) { const out = new Map(); for (const b of S.placesOf(id)) { const t = treeOfBranch(b); if (t) out.set(t.id, t); } return [...out.values()]; }
   const ICON = { person: '🌳', ai: '🌲', sprout: '🌱', colony: '🌴', group: '🌴', class: '🌴' };   // a tree = one individual; a colony grows from roots shared with them
+  // tags people see: the look of a note (mcShape, colour…) and the forest's own marks stay out of the chips
+  const shownTags = (n) => (n.tags || []).filter((t) => !['tree', 'bush'].includes(t.name) && !(window.MCStyle && MCStyle.isStyleTag(t.name)));
   function iconOf(n, b) {
+    const own = tag(n, 'mcIcon'); if (own && own.value) return own.value;
     if (isTree(n)) return ICON[tag(n, 'tree').value] || '🌳';
     if (isBush(n)) return '🪴';
     if (tag(n, 'dateNote')) return '📅'; if (tag(n, 'calendarRoot') || tag(n, 'yearNote') || tag(n, 'monthNote')) return '🗓';
@@ -157,6 +160,11 @@
   const PLANT = () => [['🌳 A tree for a person', () => addTree('person')], ['🌲 A tree for an AI', () => addTree('ai')], null, ['🌴 A colony (shared roots)…', () => addTree('colony'), 'A group, class or team: not a tree of its own but one growing from roots shared with the individual trees']];
 
   // ------------------------------------------------------------------ the outline (left)
+  function rowMarks(n) {
+    const t = n.tags || []; const pr = t.find((x) => x.name === 'mcPriority'), pg = t.find((x) => x.name === 'mcProgress'); const sy = t.filter((x) => x.name === 'mcMarker').map((x) => x.value);
+    if (!pr && !pg && !sy.length) return '';
+    return `<span class="mk">${pr && window.MCStyle ? `<i class="pr" style="background:${MCStyle.PRIORITY[+pr.value - 1]}" title="Priority ${esc(pr.value)}">${esc(pr.value)}</i>` : ''}${pg ? `<i class="pg" title="${esc(pg.value)}% done">${esc(pg.value)}%</i>` : ''}${esc(sy.join(''))}</span>`;
+  }
   function drawTree() {
     const host = $('#tree'); host.innerHTML = '';
     const make = (parentId, into, depth) => {
@@ -166,7 +174,7 @@
         const row = document.createElement('div'); row.className = 'mc-row' + (b.id === cur.branch ? ' on' : ''); row.dataset.b = b.id; row.draggable = true; row.setAttribute('role', 'treeitem');
         const places = S.placesOf(n.id).length;
         const trees = places > 1 ? treesOfNote(n.id) : [];
-        row.innerHTML = `<span class="tw" title="${kids.length ? (open ? 'Fold' : 'Unfold') : ''}">${kids.length ? (open ? '▾' : '▸') : ''}</span><span class="ic">${iconOf(n, b)}</span><span class="tt">${b.prefix ? `<span class="pre">${esc(b.prefix)}</span>` : ''}${esc(n.title || 'Untitled')}</span>${places > 1 ? `<span class="cl" title="This note lives in ${places} places${trees.length > 1 ? ', in ' + trees.length + ' trees (where they touch)' : ''}: ${esc(S.placesOf(n.id).map((x) => S.pathOf(x).map((p) => p.title).join(' › ')).join(' · '))}">${trees.length > 1 ? '⇄' : '⧉'} ${places}</span>` : ''}`;
+        row.innerHTML = `<span class="tw" title="${kids.length ? (open ? 'Fold' : 'Unfold') : ''}">${kids.length ? (open ? '▾' : '▸') : ''}</span><span class="ic">${iconOf(n, b)}</span><span class="tt"${tag(n, 'color') && tag(n, 'color').value ? ` style="color:${esc(tag(n, 'color').value)}"` : ''}>${b.prefix ? `<span class="pre">${esc(b.prefix)}</span>` : ''}${esc(n.title || 'Untitled')}</span>${rowMarks(n)}${places > 1 ? `<span class="cl" title="This note lives in ${places} places${trees.length > 1 ? ', in ' + trees.length + ' trees (where they touch)' : ''}: ${esc(S.placesOf(n.id).map((x) => S.pathOf(x).map((p) => p.title).join(' › ')).join(' · '))}">${trees.length > 1 ? '⇄' : '⧉'} ${places}</span>` : ''}`;
         row.style.paddingLeft = 6 + 'px';
         if (parentId === 'root' && b._shoot) { row.style.paddingLeft = 6 + b._shoot * 16 + 'px'; row.insertAdjacentHTML('afterbegin', `<span class="root-mark" title="Grows from ${esc(rootsOf(n).map(titleOf).join(', '))}’s roots">⤷</span>`); }
         else if (parentId === 'root' && rootsOf(n).length > 1) row.title = `A colony: grows from the roots of ${rootsOf(n).map(titleOf).join(', ')}`;
@@ -277,13 +285,13 @@
   $('#crumbs').addEventListener('click', (e) => { const a = e.target.closest('a[data-n]'); if (a) openNote(a.dataset.n); });
   function drawMeta() {
     const n = note(cur.note); if (!n) return;
-    $('#tags').innerHTML = (n.tags || []).filter((t) => !['tree', 'bush'].includes(t.name)).map((t, i) => `<span class="mc-chip" title="Tag: ${esc(t.name)}${t.value ? ' = ' + esc(t.value) : ''}. Search #${esc(t.name)} to find every note with it.">#${esc(t.name)}${t.value ? '=' + esc(t.value) : ''}<button class="x" data-i="${i}" title="Remove this tag">×</button></span>`).join('');
+    $('#tags').innerHTML = shownTags(n).map((t, i) => `<span class="mc-chip" title="Tag: ${esc(t.name)}${t.value ? ' = ' + esc(t.value) : ''}. Search #${esc(t.name)} to find every note with it.">#${esc(t.name)}${t.value ? '=' + esc(t.value) : ''}<button class="x" data-i="${i}" title="Remove this tag">×</button></span>`).join('');
     const places = S.placesOf(n.id).filter((b) => b.id !== cur.branch);
     const trees = treesOfNote(n.id);
     const rootLine = isTree(n) ? [rootsOf(n).length ? `⤷ Grows from the roots of ${rootsOf(n).map((id) => `<a data-n="${id}">${esc(titleOf(id))}</a>`).join(', ')}` : '', shootsOf(n.id).length ? `Its roots also grow: ${shootsOf(n.id).map((x) => `<a data-n="${x.id}">${ICON[tag(x, 'tree').value] || ''} ${esc(x.title)}</a>`).join(', ')}` : ''].filter(Boolean).join(' · ') : '';
     $('#alsoIn').innerHTML = (rootLine ? rootLine + (places.length ? ' · ' : '') : '') + (places.length ? `${trees.length > 1 ? '⇄ Where trees touch · ' : ''}Also in: ` + places.map((b) => `<a data-b="${b.id}" title="${esc(S.pathOf(b).map((p) => p.title).join(' › '))}">${esc((S.pathOf(b)[S.pathOf(b).length - 2] || {}).title || 'top')}</a>`).join(', ') : '');
   }
-  $('#tags').addEventListener('click', (e) => { const x = e.target.closest('.x'); if (!x) return; const n = note(cur.note); const shown = n.tags.filter((t) => !['tree', 'bush'].includes(t.name)); const t = shown[+x.dataset.i]; n.tags = n.tags.filter((y) => y !== t); S.saveNote(n); drawMeta(); });
+  $('#tags').addEventListener('click', (e) => { const x = e.target.closest('.x'); if (!x) return; const n = note(cur.note); const shown = shownTags(n); const t = shown[+x.dataset.i]; n.tags = n.tags.filter((y) => y !== t); S.saveNote(n); drawMeta(); });
   $('#alsoIn').addEventListener('click', (e) => { const a = e.target.closest('a[data-b],a[data-n]'); if (!a) return; if (a.dataset.b) openBranch(a.dataset.b); else openNote(a.dataset.n); });
   $('#addTag').addEventListener('click', () => ask('Add a tag (a word; name=value works too)', '', (t) => {
     t = (t || '').trim().replace(/^#/, ''); if (!t) return; const [name, ...v] = t.split('='); const n = note(cur.note);
@@ -340,6 +348,19 @@
   let grove = null;
   const linksIn = (n) => [...new Set([...(n.html || '').matchAll(/#n=([\w-]+)"/g)].map((m) => m[1]))].filter((id) => note(id) && !note(id).trashed);
   // connections made on purpose are relations named 'link' (Trilium keeps them as relations too); both ways = one on each side
+  // where trees' roots meet: every pair of trees (and bushes) that share a note, are connected (→ ↔) or link in their words
+  function treeLinks() {
+    const tops = topOrder().map((b) => b.note); const isTop = new Set(tops); const where = new Map();
+    for (const top of tops) { const seen = new Set(), stack = [top]; while (stack.length) { const id = stack.pop(); if (seen.has(id) || seen.size > 20000) continue; seen.add(id); const n = note(id); if (!n || n.trashed) continue; if (!where.has(id)) where.set(id, new Set()); where.get(id).add(top); for (const b of S.kidsOf(id)) stack.push(b.note); } }
+    const pairs = new Map();
+    const add = (a, b, kind, item) => { if (a === b) return; const [x, y] = a < b ? [a, b] : [b, a]; const k = x + '|' + y; if (!pairs.has(k)) pairs.set(k, { a: x, b: y, shared: [], links: [] }); const p = pairs.get(k); if (p[kind].length < 300 && !p[kind].some((i) => JSON.stringify(i) === JSON.stringify(item))) p[kind].push(item); };
+    for (const [id, set] of where) if (set.size > 1 && !isTop.has(id)) { const arr = [...set]; for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) add(arr[i], arr[j], 'shared', id); }
+    for (const [id, set] of where) {
+      const n = note(id); const tos = [...(n.relations || []).filter((r) => r.name === 'link').map((r) => r.to), ...linksIn(n)];
+      for (const to of tos) { const ts = where.get(to); if (!ts) continue; for (const A of set) for (const B of ts) if (A !== B && !(set.has(B) && ts.has(A))) add(A, B, 'links', [id, to]); }
+    }
+    return [...pairs.values()];
+  }
   function relLinks() {
     const out = [], seen = new Set();
     for (const n of S.notes.values()) { if (n.trashed) continue; for (const r of n.relations || []) { if (r.name !== 'link' || !note(r.to) || note(r.to).trashed) continue;
@@ -368,7 +389,12 @@
       rootsOf: (id) => rootsOf(note(id) || {}),
       links: (id) => linksIn(note(id) || {}),
       backlinks: (id) => [...S.notes.values()].filter((x) => !x.trashed && x.id !== id && (x.html || '').includes(`#n=${id}"`)).map((x) => x.id),
-      relLinks, connect, unlink,
+      relLinks, connect, unlink, treeLinks, peek: (id) => window.MCPeek && MCPeek.show(id),
+      topOf: (bid) => { const b = S.branches.get(bid); if (!b) return null; const top = S.pathOf(b)[0]; if (!top) return null; const tb = S.placesOf(top.id).find((x) => x.parent === 'root') || S.placesOf(top.id)[0]; return tb ? { bid: tb.id, id: top.id } : null; },
+      parentOf: (bid) => { const b = S.branches.get(bid); if (!b || b.parent === 'root') return null; const top = S.pathOf(b)[0]; const pb = S.placesOf(b.parent); const x = pb.find((y) => S.pathOf(y)[0] === top) || pb[0]; return x ? { bid: x.id, id: x.note } : null; },
+      look: (id, parent, depth, idx, top) => window.MCStyle ? MCStyle.computed(id, parent, depth, idx, top) : null,
+      theme: () => window.MCStyle ? MCStyle.themeId() : 'forest',
+      picked: (p) => { window.MindCraft._pick = p; dispatchEvent(new CustomEvent('mindcraft-pick')); },
       snippet: (id) => textOf((note(id) || {}).html).slice(0, 180),
       where: (bid) => { const b = S.branches.get(bid); return b ? S.pathOf(b).slice(0, -1).map((p) => p.title).join(' › ') : ''; },
       find: (q) => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); return [...S.notes.values()].filter((n) => !n.trashed && n.id !== 'root' && w.every((x) => (n.title || '').toLowerCase().includes(x) || textOf(n.html).toLowerCase().includes(x) || (n.tags || []).some((t) => ('#' + t.name).includes(x)))).map((n) => n.id); },
@@ -382,12 +408,13 @@
         ['👁 Peek', () => window.MCPeek && MCPeek.show(id), 'See it in a window over the forest, without leaving it'],
         ['📄 Open', () => { view = 'page'; openBranch(bid); }, 'Open it as a page to read and write'],
         ['＋ Note inside', () => ask('A new note inside “' + titleOf(id) + '”', '', (t) => { if (!t) return; const nn = S.newNote({ title: t }); S.place(nn.id, id); drawTree(); grove.refresh(); })],
+        ['🎨 Format', () => window.MCStyle && MCStyle.showPane(true), 'Shape, colours, text, icon, markers, branch: the Format pane'],
         ['✏️ Rename', () => ask('Rename', titleOf(id), (t) => { if (t == null) return; const n = note(id); n.title = t; S.saveNote(n); drawTree(); grove.refresh(); })],
       ],
     };
   }
   function drawGrown(kind) {
-    if (!grove) grove = MCGrove.mount($('#viewMap'), groveCtx());
+    if (!grove) { grove = MCGrove.mount($('#viewMap'), groveCtx()); if (window.MCStyle) MCStyle.stencil($('#viewMap')); }
     document.body.classList.add('mc-wide');
     setTimeout(() => grove.show(kind, kind === 'tree' ? (S.pathOf(S.branches.get(cur.branch))[0] || {}).id : null));
   }
@@ -631,6 +658,7 @@
       checklist: () => { if (view !== 'page' || !editor) return toast('Open a page first.'); editor.focus(); document.execCommand('insertHTML', false, '<ul class="todo-list"><li><label class="todo-list__label"><input type="checkbox"> </label></li></ul>'); onEdit(); },
       stamp: () => { if (view !== 'page' || !editor) return toast('Open a page first.'); editor.focus(); document.execCommand('insertText', false, new Date().toLocaleString() + ' '); onEdit(); },
       side: () => document.body.classList.toggle('side-hidden'),
+      grove: () => grove,
     });
     window.dispatchEvent(new CustomEvent('mindcraft-ready'));
   })();
