@@ -264,6 +264,7 @@
     $('#title').value = n.title || '';
     drawCrumbs(); drawMeta();
     for (const v of document.querySelectorAll('.mc-views button')) v.classList.toggle('on', v.dataset.view === view);
+    document.body.classList.toggle('mc-wide', view === 'tree' || view === 'forest');
     $('#viewPage').hidden = view !== 'page'; $('#viewCards').hidden = view !== 'cards'; $('#viewMap').hidden = !(view === 'tree' || view === 'forest');
     if (view === 'page') { if (!editor) makeEditor(); editor.setHtml(n.html || ''); dirty = false; drawBelow(); }
     else if (view === 'cards') drawCards();
@@ -334,61 +335,60 @@
   }
   $('#viewCards').addEventListener('click', (e) => { const c = e.target.closest('.mc-card'); if (!c) return; if (c.dataset.new) newNoteIn(cur.note); else openBranch(c.dataset.b); });
 
-  // ------------------------------------------------------------------ the grown tree and the forest
-  // One layout for both: leaves spread along the top, each parent sits over the middle of its children, the root at the
-  // bottom; branches are drawn as curves that thin out toward the leaves. Notes in two trees are where trees touch.
-  function grow(noteId, maxDepth, limit) {
-    let count = 0, leafX = 0;
-    const build = (id, depth, seen) => {
-      count++; const node = { id, depth, kids: [] };
-      if (depth < maxDepth && !seen.has(id)) { seen.add(id); for (const b of S.kidsOf(id)) { if (count >= limit) { node.more = true; break; } node.kids.push(build(b.note, depth + 1, seen)); } }
-      if (!node.kids.length) node.x = leafX++; else node.x = (node.kids[0].x + node.kids[node.kids.length - 1].x) / 2;
-      return node;
+  // ------------------------------------------------------------------ the grown tree and the forest (js/mc-grove.js)
+  let grove = null;
+  const linksIn = (n) => [...new Set([...(n.html || '').matchAll(/#n=([\w-]+)"/g)].map((m) => m[1]))].filter((id) => note(id) && !note(id).trashed);
+  // connections made on purpose are relations named 'link' (Trilium keeps them as relations too); both ways = one on each side
+  function relLinks() {
+    const out = [], seen = new Set();
+    for (const n of S.notes.values()) { if (n.trashed) continue; for (const r of n.relations || []) { if (r.name !== 'link' || !note(r.to) || note(r.to).trashed) continue;
+      const back = (note(r.to).relations || []).some((x) => x.name === 'link' && x.to === n.id);
+      const key = back ? [n.id, r.to].sort().join('|') : n.id + '>' + r.to; if (seen.has(key)) continue; seen.add(key);
+      out.push({ from: n.id, to: r.to, both: back, label: r.value || '' }); } }
+    return out;
+  }
+  function connect(a, b, both, label) {
+    const add = (x, y) => { const n = note(x); n.relations = n.relations || []; if (!n.relations.some((r) => r.name === 'link' && r.to === y)) { n.relations.push({ name: 'link', to: y, value: label || '' }); S.saveNote(n); } };
+    add(a, b); if (both) add(b, a);
+    toast(`${titleOf(a)} ${both ? '↔' : '→'} ${titleOf(b)}: connected.`); if (cur.note) { drawMeta(); if (view === 'page') drawBelow(); }
+  }
+  function unlink(a, b) { for (const [x, y] of [[a, b], [b, a]]) { const n = note(x); if (!n) continue; const before = (n.relations || []).length; n.relations = (n.relations || []).filter((r) => !(r.name === 'link' && r.to === y)); if (n.relations.length !== before) S.saveNote(n); } }
+  function groveCtx() {
+    return {
+      tops: (mode) => {
+        if (mode === 'forest') return topOrder().map((b) => ({ bid: b.id, id: b.note }));
+        const b = S.branches.get(cur.branch); const top = S.pathOf(b)[0] || note(cur.note); const tb = S.placesOf(top.id).find((x) => x.parent === 'root') || S.placesOf(top.id)[0];
+        return tb ? [{ bid: tb.id, id: top.id }] : [];
+      },
+      kids: (id) => S.kidsOf(id).filter((b) => note(b.note) && !note(b.note).trashed).map((b) => ({ bid: b.id, id: b.note })),
+      title: (id) => titleOf(id), icon: (id) => iconOf(note(id) || {}, null),
+      kind: (id) => { const n = note(id); return isBush(n) ? 'bush' : isTree(n) ? tag(n, 'tree').value : ''; },
+      current: () => cur.note, shared: (id) => treesOfNote(id).length > 1,
+      rootsOf: (id) => rootsOf(note(id) || {}),
+      links: (id) => linksIn(note(id) || {}),
+      backlinks: (id) => [...S.notes.values()].filter((x) => !x.trashed && x.id !== id && (x.html || '').includes(`#n=${id}"`)).map((x) => x.id),
+      relLinks, connect, unlink,
+      snippet: (id) => textOf((note(id) || {}).html).slice(0, 180),
+      where: (bid) => { const b = S.branches.get(bid); return b ? S.pathOf(b).slice(0, -1).map((p) => p.title).join(' › ') : ''; },
+      find: (q) => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); return [...S.notes.values()].filter((n) => !n.trashed && n.id !== 'root' && w.every((x) => (n.title || '').toLowerCase().includes(x) || textOf(n.html).toLowerCase().includes(x) || (n.tags || []).some((t) => ('#' + t.name).includes(x)))).map((n) => n.id); },
+      pathsTo: (id) => S.placesOf(id).map((b) => { const keys = []; let x = b; for (let i = 0; x && i < 60; i++) { keys.unshift(x.id); if (x.parent === 'root') break; const pb = S.placesOf(x.parent); x = pb.find((y) => S.pathOf(y)[0] === S.pathOf(b)[0]) || pb[0]; } return keys; }),
+      canDrop: (bid, toId) => { const b = S.branches.get(bid); return b && toId !== b.note && !S.isInside(toId, b.note); },
+      dropKind: (bid, toId, ctrl) => { const b = S.branches.get(bid); const fromBush = inBush(b); const toTop = S.pathOf(S.placesOf(toId)[0] || {})[0]; return ctrl || (fromBush && !(toTop && isBush(toTop))) ? 'also' : 'move'; },
+      move: (bid, toId) => { const b = S.branches.get(bid); b.parent = toId; b.pos = 99999; S.saveTree(); drawTree(); toast(`Moved into “${titleOf(toId)}”.`); },
+      alsoPut: (id, toId) => { if (S.kidsOf(toId).some((b) => b.note === id)) return toast('It is already there.'); S.place(id, toId); drawTree(); toast(`Now also in “${titleOf(toId)}”${inBush(S.placesOf(id)[0]) ? ' (grafted: still in the bush too)' : ''}.`); },
+      open: (bid) => { view = 'page'; openBranch(bid); },
+      actions: (bid, id) => [
+        ['📄 Open', () => { view = 'page'; openBranch(bid); }, 'Open it as a page to read and write'],
+        ['＋ Note inside', () => ask('A new note inside “' + titleOf(id) + '”', '', (t) => { if (!t) return; const nn = S.newNote({ title: t }); S.place(nn.id, id); drawTree(); grove.refresh(); })],
+        ['✏️ Rename', () => ask('Rename', titleOf(id), (t) => { if (t == null) return; const n = note(id); n.title = t; S.saveNote(n); drawTree(); grove.refresh(); })],
+      ],
     };
-    const root = build(noteId, 0, new Set()); root.width = Math.max(1, leafX); return root;
   }
   function drawGrown(kind) {
-    const svg = $('#map'); const W = svg.clientWidth || 900, H = svg.clientHeight || 600;
-    let roots;
-    if (kind === 'forest') roots = topOrder().map((b) => grow(b.note, isBush(note(b.note)) ? 2 : 3, isBush(note(b.note)) ? 40 : 80));
-    else { const b = S.branches.get(cur.branch); const top = isTree(note(cur.note)) ? note(cur.note) : (S.pathOf(b)[0] || note(cur.note)); roots = [grow(kind === 'tree' && !isTree(note(cur.note)) ? cur.note : top.id, 4, 120)]; }
-    const total = roots.reduce((s, r) => s + r.width, 0) + (roots.length - 1) * 1.2;
-    const levels = Math.max(...roots.map(function depth(n) { return n.kids.length ? 1 + Math.max(...n.kids.map(depth)) : 0; }), 1);
-    const colW = Math.max(120, (W - 60) / Math.max(total, 1)); const rowH = Math.min(130, (H - 120) / Math.max(levels, 1));
-    const ground = H - 40; let offset = 30; const pos = new Map(); const parts = []; const at = [];
-    for (const r of roots) {
-      const place = (n, parent) => {
-        const x = offset + (n.x + 0.5) * colW, y = ground - 30 - n.depth * rowH;
-        const key = n.id; if (!pos.has(key)) pos.set(key, []); pos.get(key).push({ x, y, tree: r.id });
-        if (parent) { const w = Math.max(1.5, 9 - n.depth * 2); parts.push(`<path class="e-tree" d="M${parent.x},${parent.y} C${parent.x},${(parent.y + y) / 2} ${x},${(parent.y + y) / 2} ${x},${y}" style="stroke:#8a6a4a;stroke-width:${w};fill:none;stroke-linecap:round;opacity:.75"/>`); }
-        else parts.push(`<path d="M${x},${y} L${x},${ground}" style="stroke:#7a5a3a;stroke-width:12;stroke-linecap:round"/>`);
-        at.push({ n, x, y, root: !parent, more: n.more });
-        for (const k of n.kids) place(k, { x, y });
-      };
-      place(r, null); offset += (r.width + 1.2) * colW;
-    }
-    // where trees touch: a note shown in two trees gets a dashed line between its places
-    const touches = [];
-    for (const [id, list] of pos) { const trees = new Set(list.map((p) => p.tree)); if (trees.size > 1) for (let i = 1; i < list.length; i++) touches.push(`<path class="e-link" d="M${list[0].x},${list[0].y} Q${(list[0].x + list[i].x) / 2},${Math.min(list[0].y, list[i].y) - 70} ${list[i].x},${list[i].y}" style="fill:none"/>`); }
-    // links written inside notes ([[…]]) between notes that are both shown
-    for (const [id] of pos) { const n = note(id); if (!n) continue; for (const m of (n.html || '').matchAll(/#n=([\w-]+)"/g)) { const a = pos.get(id)[0], b = pos.get(m[1]) && pos.get(m[1])[0]; if (b) touches.push(`<path class="e-link" d="M${a.x},${a.y} Q${(a.x + b.x) / 2},${(a.y + b.y) / 2 - 40} ${b.x},${b.y}" style="fill:none;opacity:.6"/>`); } }
-    const nodes = at.map(({ n, x, y, root, more }) => {
-      const t = titleOf(n.id); const label = t.length > 22 ? t.slice(0, 21) + '…' : t; const w = Math.max(60, label.length * 7.2 + 24);
-      const shared = treesOfNote(n.id).length > 1;
-      const bush = root && isBush(note(n.id)); const fill = bush ? '#f3eedd' : root ? '#e8f3e3' : n.kids.length ? '#ffffff' : '#eef7e8';
-      return `<g class="n${n.id === cur.note ? ' me' : ''}" data-n="${n.id}"><title>${esc(t)}${shared ? ' — in more than one tree (where they touch)' : ''}${more ? ' — more inside' : ''}</title><rect x="${x - w / 2}" y="${y - 14}" width="${w}" height="28" rx="${root ? 6 : 14}" style="fill:${fill};${shared ? 'stroke:#3b6fd8;stroke-width:2' : ''}"/><text x="${x}" y="${y + 4.5}" text-anchor="middle">${root ? (bush ? '🪴' : ICON[(tag(note(n.id), 'tree') || {}).value] || '') + ' ' : ''}${esc(label)}${more ? ' …' : ''}</text></g>`;
-    });
-    // colonies: their shared roots run underground to each tree they grow from
-    const rootsUnder = [];
-    for (const r of roots) { const n = note(r.id); if (!(isTree(n) && rootsOf(n).length)) continue;
-      const a = pos.get(r.id) && pos.get(r.id)[0]; if (!a) continue;
-      for (const rel of (n.relations || []).filter((x) => x.name === 'root')) { const b = pos.get(rel.to) && pos.get(rel.to)[0]; if (!b) continue;
-        rootsUnder.push(`<path d="M${a.x},${ground + 4} C${a.x},${ground + 34} ${b.x},${ground + 34} ${b.x},${ground + 4}" style="fill:none;stroke:#7a5a3a;stroke-width:3;stroke-dasharray:2 5;stroke-linecap:round;opacity:.8"><title>${rootsOf(n).length > 1 ? 'Shared roots' : 'Roots'}: ${esc(n.title)} grows from ${esc(titleOf(rel.to))}’s roots</title></path>`); } }
-    svg.setAttribute('viewBox', `0 0 ${Math.max(W, offset)} ${H}`);
-    svg.innerHTML = `<rect x="0" y="${ground}" width="${Math.max(W, offset)}" height="40" style="fill:#efe9df"/>` + rootsUnder.join('') + parts.join('') + touches.join('') + nodes.join('');
+    if (!grove) grove = MCGrove.mount($('#viewMap'), groveCtx());
+    document.body.classList.add('mc-wide');
+    setTimeout(() => grove.show(kind, kind === 'tree' ? (S.pathOf(S.branches.get(cur.branch))[0] || {}).id : null));
   }
-  $('#map').addEventListener('click', (e) => { const g = e.target.closest('g[data-n]'); if (g) { const id = g.dataset.n; const keep = view; openNote(id); if (keep !== view) { view = keep; drawPage(); } } });
-  addEventListener('resize', () => { if (view === 'tree' || view === 'forest') drawGrown(view); });
 
   // ------------------------------------------------------------------ new notes, Today, trash
   function newNoteIn(parentId) {

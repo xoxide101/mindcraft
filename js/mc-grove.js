@@ -1,0 +1,327 @@
+/* MCGrove: the living canvas for the Tree and Forest views.
+   Notes keep a readable size; you move around them instead of the view shrinking them.
+     wheel / pinch          zoom where the pointer is          drag the ground      pan
+     click a note           select it: its card, its links     double-click         fly to it and unfold
+     ± on a note            fold / unfold its branches         drag a note onto another: move it there
+                                                               (from a bush, or with Ctrl: also put it there)
+     Shift-drag a note onto another (or 🔗 on its card): connect them, one way → or both ways ↔; click a line to change it
+     the tree buttons fly to a tree; the find box lights up matches anywhere (folded ones unfold) and Enter flies to the next
+     keys: + − zoom, 0 fit all, F fly to the selected note, arrows walk the tree, Enter opens it, Space folds
+   Far out, the small leaves turn to dots and only the trees keep their names (semantic zoom).
+   The host gives a ctx with the data and the actions; the grove only draws and listens. */
+(function () {
+  'use strict';
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.append(e); return e; };
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const LEAF_MIN = 150, ROW = 118, GAP_TREES = 120, NODE_H = 34;
+  const OPEN_KEY = 'mindcraft-grove-open', SHUT_KEY = 'mindcraft-grove-shut';
+
+  function Grove(wrap, ctx) {
+    const svg = el('svg', { class: 'mc-grove', tabindex: '0', role: 'application', 'aria-label': 'The grown tree: zoom with the wheel, drag to move around, click a note' }, wrap);
+    const defs = el('defs', {}, svg);
+    defs.innerHTML = '<filter id="gShadow" x="-20%" y="-30%" width="140%" height="170%"><feDropShadow dx="0" dy="1.5" stdDeviation="1.6" flood-opacity=".18"/></filter><marker id="gArrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#c2410c"/></marker>';
+    const cam = el('g', { class: 'cam' }, svg);
+    const gGround = el('g', {}, cam), gRoots = el('g', {}, cam), gEdges = el('g', {}, cam), gTouch = el('g', {}, cam), gRel = el('g', {}, cam), gTemp = el('g', {}, cam), gLinks = el('g', {}, cam), gNodes = el('g', {}, cam);
+    const tools = document.createElement('div'); tools.className = 'mc-grove-tools';
+    tools.innerHTML = `<button data-z="in" title="Zoom in (+)">＋</button><button data-z="out" title="Zoom out (−)">－</button><button data-z="fit" title="Show everything (0)">⤢ All</button><button data-z="me" title="Fly to the selected note (F)">◎</button><span class="sep"></span><button data-z="more" title="Unfold one more level everywhere">⊕ Unfold</button><button data-z="less" title="Fold back to the first levels">⊖ Fold</button><span class="sep"></span><input class="find" type="search" placeholder="Find in the forest…" title="Lights up every note that matches, even folded ones; Enter flies to the next"><span class="hits"></span>`;
+    const treesBar = document.createElement('div'); treesBar.className = 'mc-grove-trees'; wrap.append(treesBar);
+    const chooser = document.createElement('div'); chooser.className = 'mc-grove-card mc-grove-choose'; chooser.hidden = true; wrap.append(chooser);
+    wrap.append(tools);
+    const card = document.createElement('div'); card.className = 'mc-grove-card'; card.hidden = true; wrap.append(card);
+    const hint = document.createElement('div'); hint.className = 'mc-grove-hint';
+    hint.textContent = 'Wheel: zoom · drag the ground: move around · click: select · double-click: fly in · drag a note onto another: move it · Shift-drag: connect'; wrap.append(hint);
+
+    let connectFrom = null, hits = [], hitAt = -1;
+    let camera = { x: 0, y: 0, k: 1 }, nodes = [], byKey = new Map(), prevPos = new Map(), sel = null, mode = 'forest', focusId = null, fitted = false;
+    const opened = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || '[]')), shut = new Set(JSON.parse(localStorage.getItem(SHUT_KEY) || '[]'));
+    const saveOpen = () => { localStorage.setItem(OPEN_KEY, JSON.stringify([...opened].slice(-3000))); localStorage.setItem(SHUT_KEY, JSON.stringify([...shut].slice(-3000))); };
+    const isOpen = (key, depth) => (shut.has(key) ? false : opened.has(key) ? true : depth < (mode === 'forest' ? 2 : 3));
+
+    // ---------------------------------------------------------------- layout: leaves spread along the top, parents over
+    // their children, each tree standing on the ground; the size of a note never depends on how many there are
+    function layout() {
+      nodes = []; byKey = new Map();
+      const tops = ctx.tops(mode, focusId); let x = 0;
+      const width = (t) => Math.max(LEAF_MIN, Math.min(260, t.length * 7.4 + 54));
+      for (const top of tops) {
+        const seen = new Set();
+        const build = (bid, id, depth, parent) => {
+          const t = ctx.title(id); const n = { key: bid, id, depth, parent, kids: [], w: width(t), title: t, top: depth === 0 };
+          const kids = seen.has(id) ? [] : ctx.kids(id); seen.add(id);
+          n.count = kids.length; n.open = kids.length > 0 && isOpen(bid, depth);
+          nodes.push(n); byKey.set(bid, n);
+          if (n.open) for (const k of kids) n.kids.push(build(k.bid, k.id, depth + 1, n));
+          if (!n.kids.length) { n.x = x + n.w / 2; x += n.w + 14; } else n.x = (n.kids[0].x + n.kids[n.kids.length - 1].x) / 2;
+          n.y = -40 - depth * ROW;
+          return n;
+        };
+        const before = nodes.length; const root = build(top.bid, top.id, 0, null); root.tree = top; for (let i = before; i < nodes.length; i++) nodes[i].root = root; x += GAP_TREES;
+      }
+      return { w: Math.max(x - GAP_TREES, 1), h: Math.max(...nodes.map((n) => -n.y), 1) + 60 };
+    }
+
+    // ---------------------------------------------------------------- drawing
+    let size = { w: 1, h: 1 };
+    function render(animate = true) {
+      const old = new Map(nodes.map((n) => [n.key, { x: n.x, y: n.y }]));
+      size = layout();
+      gGround.innerHTML = gRoots.innerHTML = gEdges.innerHTML = gTouch.innerHTML = gLinks.innerHTML = gNodes.innerHTML = '';
+      el('rect', { x: -4000, y: 0, width: size.w + 8000, height: 4000, class: 'ground' }, gGround);
+      el('line', { x1: -4000, y1: 0, x2: size.w + 4000, y2: 0, class: 'ground-line' }, gGround);
+      for (const n of nodes) {
+        if (n.parent) n.edge = el('path', { class: 'br', 'stroke-width': Math.max(1.6, 10 - n.depth * 2.4), 'data-k': n.key }, gEdges);
+        else n.trunk = el('path', { class: 'trunk' }, gEdges);
+        const g = el('g', { class: 'n' + (n.top ? ' top ' + ctx.kind(n.id) : '') + (n.id === ctx.current() ? ' cur' : '') + (n.key === sel ? ' sel' : '') + (ctx.shared(n.id) ? ' shared' : ''), 'data-k': n.key }, gNodes);
+        el('rect', { x: -n.w / 2, y: -NODE_H / 2, width: n.w, height: NODE_H, rx: n.top ? 8 : 17, filter: 'url(#gShadow)' }, g);
+        const label = el('text', { x: n.count ? -8 : 0, y: 5, 'text-anchor': 'middle' }, g);
+        const t = n.title.length > 30 ? n.title.slice(0, 29) + '…' : n.title;
+        label.textContent = `${ctx.icon(n.id)} ${t}`;
+        const tip = el('title', {}, g); tip.textContent = n.title + (ctx.shared(n.id) ? '\n⇄ also in another tree (where trees touch)' : '') + (n.count ? `\n${n.count} inside — ${n.open ? 'click ⊖ to fold' : 'click ⊕ to unfold'}` : '');
+        if (n.count) {
+          const b = el('g', { class: 'fold', 'data-fold': n.key, transform: `translate(${n.w / 2 - 14},0)` }, g);
+          el('circle', { r: 10 }, b); const ft = el('text', { y: 4, 'text-anchor': 'middle' }, b); ft.textContent = n.open ? '−' : n.count > 99 ? '99+' : String(n.count);
+        }
+        n.g = g;
+      }
+      // where trees touch: the same note shown in two places
+      const byNote = new Map(); for (const n of nodes) { if (!byNote.has(n.id)) byNote.set(n.id, []); byNote.get(n.id).push(n); }
+      const touches = []; for (const list of byNote.values()) for (let i = 1; i < list.length; i++) touches.push([list[0], list[i]]);
+      touches.forEach(([a, b]) => { const p = el('path', { class: 'touch' }, gTouch); p._ab = [a, b]; const t = el('title', {}, p); t.textContent = `“${a.title}” is in both places: where they touch`; });
+      // shared roots under the ground
+      const roots = [];
+      for (const n of nodes) if (n.top) for (const to of ctx.rootsOf(n.id)) { const m = nodes.find((x) => x.top && x.id === to); if (m) { const p = el('path', { class: 'root' }, gRoots); p._ab = [n, m]; const t = el('title', {}, p); t.textContent = `${n.title} grows from ${m.title}’s roots`; roots.push(p); } }
+      // connections made on purpose (one way → or both ways ↔): always shown
+      for (const r of ctx.relLinks()) {
+        const a = nodes.find((x) => x.id === r.from), b = nodes.find((x) => x.id === r.to); if (!a || !b || a === b) continue;
+        const p = el('path', { class: 'rel' + (r.both ? ' both' : ''), 'marker-end': 'url(#gArrow)' }, gRel); if (r.both) p.setAttribute('marker-start', 'url(#gArrow)');
+        p._ab = [a, b]; p._r = r; const t = el('title', {}, p); t.textContent = `${a.title} ${r.both ? '↔' : '→'} ${b.title}${r.label ? ' (' + r.label + ')' : ''} — click to change`;
+      }
+      // the tree buttons: fly to a tree
+      treesBar.innerHTML = nodes.filter((n) => n.top).map((n) => `<button data-t="${n.key}" title="Fly to ${esc(n.title)} and show all of it">${esc(ctx.icon(n.id))} ${esc(n.title.length > 18 ? n.title.slice(0, 17) + '…' : n.title)}</button>`).join('');
+      if (hits.length) for (const n of nodes) n.g.classList.toggle('hit', hits.includes(n.id));
+      // animate from where things were to where they are now
+      const from = new Map(); for (const n of nodes) { const o = old.get(n.key) || (n.parent && old.get(n.parent.key)) || null; from.set(n.key, o || { x: n.x, y: n.y }); }
+      const frame = (t) => { for (const n of nodes) { const f = from.get(n.key); n.cx = f.x + (n.x - f.x) * t; n.cy = f.y + (n.y - f.y) * t; } place(); };
+      if (animate && old.size) tween(260, frame); else frame(1);
+      drawLinks();
+    }
+    function place() {
+      for (const n of nodes) {
+        n.g.setAttribute('transform', `translate(${n.cx},${n.cy})`);
+        if (n.edge) { const p = n.parent; const y0 = p.cy - NODE_H / 2, y1 = n.cy + NODE_H / 2; n.edge.setAttribute('d', `M${p.cx},${y0} C${p.cx},${(y0 + y1) / 2} ${n.cx},${(y0 + y1) / 2 + 10} ${n.cx},${y1}`); }
+        if (n.trunk) n.trunk.setAttribute('d', `M${n.cx},${n.cy + NODE_H / 2} L${n.cx},0`);
+      }
+      for (const p of gTouch.children) { const [a, b] = p._ab; const top = Math.min(a.cy, b.cy) - 60 - Math.abs(a.cx - b.cx) * 0.08; p.setAttribute('d', `M${a.cx},${a.cy - NODE_H / 2} C${a.cx},${top} ${b.cx},${top} ${b.cx},${b.cy - NODE_H / 2}`); }
+      for (const p of gRoots.children) { const [a, b] = p._ab; const d = 26 + Math.abs(a.cx - b.cx) * 0.06; p.setAttribute('d', `M${a.cx},4 C${a.cx},${d} ${b.cx},${d} ${b.cx},4`); }
+      for (const p of gRel.children) { const [a, b] = p._ab; const e = edgePts(a, b); const mx = (e.x1 + e.x2) / 2, my = (e.y1 + e.y2) / 2 - Math.min(80, Math.abs(e.x2 - e.x1) * 0.15) - 20; p.setAttribute('d', `M${e.x1},${e.y1} Q${mx},${my} ${e.x2},${e.y2}`); }
+      for (const p of gLinks.children) { const [a, b] = p._ab; p.setAttribute('d', `M${a.cx},${a.cy} Q${(a.cx + b.cx) / 2},${Math.min(a.cy, b.cy) - 50} ${b.cx},${b.cy}`); }
+    }
+    // where a line meets a note: on the edge of its box, not its middle
+    function edgePts(a, b) {
+      const clip = (n, ox, oy) => { const dx = ox - n.cx, dy = oy - n.cy; const sx = dx ? (n.w / 2 + 3) / Math.abs(dx) : 1e9, sy = dy ? (NODE_H / 2 + 3) / Math.abs(dy) : 1e9; const t = Math.min(sx, sy, 1); return { x: n.cx + dx * t, y: n.cy + dy * t }; };
+      const p = clip(a, b.cx, b.cy), q = clip(b, a.cx, a.cy); return { x1: p.x, y1: p.y, x2: q.x, y2: q.y };
+    }
+    // links written in notes: only for the selected or hovered note, so the picture stays calm
+    function drawLinks(key) {
+      gLinks.innerHTML = ''; const n = byKey.get(key || sel); if (!n) return;
+      const out = ctx.links(n.id), inn = ctx.backlinks(n.id);
+      for (const id of [...out, ...inn]) { const m = nodes.find((x) => x.id === id); if (m && m !== n) { const p = el('path', { class: 'link' }, gLinks); p._ab = [n, m]; } }
+      place();
+    }
+    function tween(ms, f) { const t0 = performance.now(); const step = () => { const t = Math.min(1, (performance.now() - t0) / ms); f(1 - Math.pow(1 - t, 3)); if (t < 1) setTimeout(step, 16); }; step(); }
+
+    // ---------------------------------------------------------------- the camera
+    function applyCam() { cam.setAttribute('transform', `translate(${camera.x},${camera.y}) scale(${camera.k})`); svg.classList.toggle('far', camera.k < 0.5); svg.classList.toggle('very-far', camera.k < 0.28); moveCard(); }
+    function flyTo(target, ms = 380) { const a = { ...camera }; tween(ms, (t) => { camera = { x: a.x + (target.x - a.x) * t, y: a.y + (target.y - a.y) * t, k: a.k + (target.k - a.k) * t }; applyCam(); }); }
+    const view = () => ({ w: svg.clientWidth || 900, h: svg.clientHeight || 600 });
+    function fit(ms, list) {
+      list = list || nodes; if (!list.length) return; const { w, h } = view();
+      const xs = list.map((n) => n.x), ys = list.map((n) => n.y);
+      const x0 = Math.min(...xs) - 120, x1 = Math.max(...xs) + 120, y0 = Math.min(...ys) - 60, y1 = 50;
+      const k = Math.max(0.15, Math.min(1.3, Math.min(w / (x1 - x0), h / (y1 - y0))));
+      const t = { k, x: w / 2 - ((x0 + x1) / 2) * k, y: h / 2 - ((y0 + y1) / 2) * k };
+      ms === 0 ? ((camera = t), applyCam()) : flyTo(t, ms);
+    }
+    function flyToNode(n, k) { const { w, h } = view(); k = k || Math.max(camera.k, 1.1); flyTo({ k, x: w / 2 - n.x * k, y: h / 2 - n.y * k }); }
+    function zoomAt(px, py, f) { const k = Math.max(0.12, Math.min(3, camera.k * f)); camera = { k, x: px - (px - camera.x) * (k / camera.k), y: py - (py - camera.y) * (k / camera.k) }; applyCam(); }
+    const local = (e) => { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const world = (p) => ({ x: (p.x - camera.x) / camera.k, y: (p.y - camera.y) / camera.k });
+
+    svg.addEventListener('wheel', (e) => { e.preventDefault(); const p = local(e); zoomAt(p.x, p.y, Math.exp(-(e.deltaMode ? e.deltaY * 33 : e.deltaY) * 0.0015)); hint.classList.add('gone'); }, { passive: false });
+
+    // pointer: pan on the ground, drag notes, pinch with two fingers
+    const pts = new Map(); let pan = null, drag = null, pinch = null, downAt = null;
+    svg.addEventListener('pointerdown', (e) => {
+      svg.focus({ preventScroll: true }); pts.set(e.pointerId, local(e));
+      if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: camera.k }; pan = drag = null; return; }
+      const g = e.target.closest('g.n'); downAt = { ...local(e), t: Date.now(), target: e.target };
+      if (g && !e.target.closest('.fold')) drag = { n: byKey.get(g.dataset.k), start: local(e), moved: false, pid: e.pointerId };
+      else if (!g) pan = { start: local(e), cam: { ...camera } };
+      svg.setPointerCapture(e.pointerId);
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) { hover(e); return; }
+      pts.set(e.pointerId, local(e));
+      if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, (pinch.k * d) / pinch.d / camera.k); return; }
+      const p = local(e);
+      if (pan) { camera = { ...pan.cam, x: pan.cam.x + p.x - pan.start.x, y: pan.cam.y + p.y - pan.start.y }; applyCam(); svg.classList.add('panning'); hint.classList.add('gone'); return; }
+      if (drag && drag.n && (e.shiftKey || drag.link)) {
+        if (!drag.link && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) < 6) return;
+        drag.link = true; drag.moved = true; card.hidden = true; const w = world(p); const a = drag.n;
+        gTemp.innerHTML = `<path class="rel temp" d="M${a.cx},${a.cy} L${w.x},${w.y}" marker-end="url(#gArrow)"/>`;
+        const under = document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest && x.closest('g.n')).find((g) => g && g !== a.g);
+        for (const g of gNodes.querySelectorAll('.drop')) g.classList.remove('drop');
+        drag.target = under ? byKey.get(under.dataset.k) : null; if (drag.target && drag.target.id !== a.id) { under.classList.add('drop'); dragTip(e, `🔗 Connect to “${drag.target.title}”`, true); } else { drag.target = null; dragTip(e, '🔗 Drop on the note to connect to', true); }
+        return;
+      }
+      if (drag && drag.n && !drag.n.top) {
+        if (!drag.moved && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) < 6) return;
+        if (!drag.moved) { drag.moved = true; svg.classList.add('dragging'); drag.n.g.classList.add('ghost'); card.hidden = true; }
+        const w = world(p); drag.n.g.setAttribute('transform', `translate(${w.x},${w.y})`);
+        const under = document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest && x.closest('g.n')).find((g) => g && g !== drag.n.g);
+        for (const g of gNodes.querySelectorAll('.drop')) g.classList.remove('drop');
+        drag.target = under ? byKey.get(under.dataset.k) : null;
+        if (drag.target && ctx.canDrop(drag.n.key, drag.target.id)) { under.classList.add('drop'); drag.how = ctx.dropKind(drag.n.key, drag.target.id, e.ctrlKey || e.metaKey || e.altKey); dragTip(e, drag.how === 'also' ? `⇄ Also put in “${drag.target.title}”` : `↪ Move into “${drag.target.title}”`); }
+        else { drag.target = null; dragTip(null); }
+      }
+    });
+    const end = (e) => {
+      pts.delete(e.pointerId); if (pts.size < 2) pinch = null;
+      svg.classList.remove('panning', 'dragging'); dragTip(null);
+      if (drag && drag.link) { const { n, target } = drag; drag = null; gTemp.innerHTML = ''; for (const g of gNodes.querySelectorAll('.drop')) g.classList.remove('drop'); if (target) choose(n, target, e); return; }
+      if (drag && drag.moved) {
+        const { n, target, how } = drag; drag = null; for (const g of gNodes.querySelectorAll('.drop')) g.classList.remove('drop');
+        if (target) { if (how === 'also') ctx.alsoPut(n.id, target.id); else ctx.move(n.key, target.id); opened.add(target.key); shut.delete(target.key); saveOpen(); }
+        render(); return;
+      }
+      const wasPan = pan && downAt && Math.hypot(local(e).x - downAt.x, local(e).y - downAt.y) > 4; pan = null;
+      if (wasPan) return;
+      const tgt = (downAt && downAt.target) || e.target;
+      const f = tgt.closest && tgt.closest('.fold');
+      if (f && e.type === 'pointerup') { toggle(f.dataset.fold); drag = null; return; }
+      if (drag && e.type === 'pointerup' && connectFrom) { const a = byKey.get(connectFrom); connectMode(null); if (a && a.id !== drag.n.id) choose(a, drag.n, e); }
+      else if (drag && e.type === 'pointerup') { select(drag.n.key); }
+      else if (!drag && e.type === 'pointerup' && !(tgt.closest && tgt.closest('g.n'))) select(null);
+      drag = null;
+    };
+    svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pan = drag = pinch = null; svg.classList.remove('panning', 'dragging'); render(false); });
+    svg.addEventListener('dblclick', (e) => { const g = e.target.closest('g.n'); if (!g || e.target.closest('.fold')) { if (!g) { const p = local(e); zoomAt(p.x, p.y, 1.6); } return; } const n = byKey.get(g.dataset.k); if (n.count && !n.open) toggle(n.key, true); flyToNode(byKey.get(g.dataset.k) || n, Math.max(1.2, camera.k)); });
+    let tipEl = null;
+    function dragTip(e, text, plain) { if (!e) { tipEl && tipEl.remove(); tipEl = null; return; } if (!tipEl) { tipEl = document.createElement('div'); tipEl.className = 'mc-grove-drag'; document.body.append(tipEl); } tipEl.textContent = text + (plain ? '' : '  (Ctrl: also put there · Shift: connect instead)'); tipEl.style.left = e.clientX + 14 + 'px'; tipEl.style.top = e.clientY + 16 + 'px'; }
+
+    // hover: light up the path to the ground and everything it touches
+    let hovered = null;
+    function hover(e) {
+      const g = e.target.closest && e.target.closest('g.n'); const k = g ? g.dataset.k : null; if (k === hovered) return; hovered = k;
+      svg.classList.toggle('lit', !!k); for (const x of cam.querySelectorAll('.on')) x.classList.remove('on');
+      if (!k) { drawLinks(); return; }
+      let n = byKey.get(k); const id = n.id;
+      for (let m = n; m; m = m.parent) { m.g.classList.add('on'); m.edge && m.edge.classList.add('on'); m.trunk && m.trunk.classList.add('on'); }
+      for (const c of n.kids) { c.g.classList.add('on'); c.edge && c.edge.classList.add('on'); }
+      for (const m of nodes) if (m.id === id) m.g.classList.add('on');
+      for (const p of gTouch.children) if (p._ab[0].id === id) p.classList.add('on');
+      drawLinks(k); for (const p of gLinks.children) { p.classList.add('on'); p._ab[1].g.classList.add('on'); }
+    }
+    svg.addEventListener('pointerleave', () => { hovered = null; svg.classList.remove('lit'); for (const x of cam.querySelectorAll('.on')) x.classList.remove('on'); drawLinks(); });
+
+    // ---------------------------------------------------------------- connecting
+    function choose(a, b, e) {
+      const r = wrap.getBoundingClientRect();
+      chooser.innerHTML = `<b>Connect</b><p>${esc(a.title)} <span class="dim">and</span> ${esc(b.title)}</p><div class="acts"><button data-c="one" title="${esc(a.title)} points to ${esc(b.title)}">→ One way</button><button data-c="both" title="Each points to the other">↔ Both ways</button><button data-c="back" title="${esc(b.title)} points to ${esc(a.title)}">← The other way</button><button data-c="x">Cancel</button></div><input class="lbl" placeholder="What connects them? (optional: “inspired”, “needs”…)">`;
+      chooser.hidden = false; chooser.style.left = Math.min(r.width - 320, e.clientX - r.left + 10) + 'px'; chooser.style.top = Math.min(r.height - 160, e.clientY - r.top + 10) + 'px';
+      chooser.onclick = (ev) => { const c = ev.target.dataset.c; if (!c) return; chooser.hidden = true; if (c === 'x') return; const label = chooser.querySelector('.lbl').value.trim();
+        if (c === 'back') ctx.connect(b.id, a.id, false, label); else ctx.connect(a.id, b.id, c === 'both', label); render(false); };
+    }
+    gRel.addEventListener('pointerdown', (e) => e.stopPropagation());
+    gRel.addEventListener('click', (e) => {
+      const p = e.target.closest('path.rel'); if (!p) return; const { from, to, both } = p._r; const [a, b] = p._ab; const r = wrap.getBoundingClientRect();
+      chooser.innerHTML = `<b>${esc(a.title)} ${both ? '↔' : '→'} ${esc(b.title)}</b><div class="acts">${both ? '<button data-c="one">→ Make it one way</button>' : '<button data-c="both">↔ Make it both ways</button><button data-c="flip">⇄ Turn it around</button>'}<button data-c="go">◎ Fly to the other end</button><button data-c="del" class="danger">✂ Remove</button><button data-c="x">Close</button></div>`;
+      chooser.hidden = false; chooser.style.left = Math.min(r.width - 320, e.clientX - r.left + 10) + 'px'; chooser.style.top = Math.min(r.height - 140, e.clientY - r.top + 10) + 'px';
+      chooser.onclick = (ev) => { const c = ev.target.dataset.c; if (!c) return; chooser.hidden = true;
+        if (c === 'both') ctx.connect(from, to, true); if (c === 'one') { ctx.unlink(from, to); ctx.connect(from, to, false); }
+        if (c === 'flip') { ctx.unlink(from, to); ctx.connect(to, from, false); } if (c === 'del') ctx.unlink(from, to);
+        if (c === 'go') { flyToNode(b); select(b.key); return; } if (c !== 'x') render(false); };
+    });
+    function connectMode(key) { connectFrom = key; svg.classList.toggle('connecting', !!key); hint.classList.remove('gone'); hint.textContent = key ? `🔗 Click the note to connect “${byKey.get(key).title}” to (Esc to stop)` : 'Wheel: zoom · drag: move around · Shift-drag: connect · double-click: fly in'; if (key) card.hidden = true; }
+
+    // ---------------------------------------------------------------- finding
+    const findBox = tools.querySelector('.find'), hitsEl = tools.querySelector('.hits');
+    function find(q) {
+      q = q.trim(); hits = q ? ctx.find(q) : []; hitAt = -1;
+      if (hits.length) { for (const id of hits) for (const path of ctx.pathsTo(id)) for (const k of path.slice(0, -1)) { opened.add(k); shut.delete(k); } saveOpen(); }
+      svg.classList.toggle('finding', hits.length > 0); render(false);
+      const shown = nodes.filter((n) => hits.includes(n.id)); hitsEl.textContent = q ? `${shown.length} found` : '';
+      if (shown.length > 1) fit(400, shown); else if (shown.length === 1) { select(shown[0].key); flyToNode(shown[0], Math.max(1, camera.k)); }
+    }
+    let findT = 0; findBox.addEventListener('input', () => { clearTimeout(findT); findT = setTimeout(() => find(findBox.value), 250); });
+    findBox.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { findBox.value = ''; find(''); svg.focus(); }
+      if (e.key === 'Enter') { const shown = nodes.filter((n) => hits.includes(n.id)); if (!shown.length) return; hitAt = (hitAt + 1) % shown.length; select(shown[hitAt].key); flyToNode(shown[hitAt], Math.max(1, camera.k)); hitsEl.textContent = `${hitAt + 1} of ${shown.length}`; }
+      e.stopPropagation();
+    });
+    treesBar.addEventListener('click', (e) => { const b = e.target.closest('button[data-t]'); if (!b) return; const top = byKey.get(b.dataset.t); const list = nodes.filter((n) => n.root === top); fit(450, list); select(top.key); });
+
+    // ---------------------------------------------------------------- folding, selecting, the card
+    function toggle(key, open) {
+      const n = byKey.get(key); if (!n) return; const want = open ?? !n.open;
+      if (want) { opened.add(key); shut.delete(key); } else { shut.add(key); opened.delete(key); }
+      saveOpen(); render();
+    }
+    function select(key) {
+      sel = key; for (const g of gNodes.querySelectorAll('.sel')) g.classList.remove('sel');
+      const n = byKey.get(key); if (!n) { card.hidden = true; drawLinks(); return; }
+      n.g.classList.add('sel'); drawLinks();
+      const acts = ctx.actions(n.key, n.id).concat([['🔗 Connect to…', () => connectMode(n.key), 'Then click the note to connect it to (or Shift-drag from this note)'], ['◎ Center', () => flyToNode(n), 'Fly to this note']]);
+      card.innerHTML = `<b>${esc(ctx.icon(n.id))} ${esc(n.title)}</b><p>${esc(ctx.snippet(n.id)) || '<i>Empty: open it to write.</i>'}</p><small>${esc(ctx.where(n.key))}</small><div class="acts">${acts.map((a, i) => `<button data-a="${i}" title="${esc(a[2] || '')}">${esc(a[0])}</button>`).join('')}</div>`;
+      card.onclick = (e) => { const b = e.target.closest('button[data-a]'); if (b) { acts[+b.dataset.a][1](); } };
+      card.hidden = false; moveCard();
+    }
+    function moveCard() {
+      const n = byKey.get(sel); if (!n || card.hidden) return; const { w, h } = view();
+      let x = camera.x + n.cx * camera.k + (n.w / 2) * camera.k + 12, y = camera.y + n.cy * camera.k - 20;
+      if (x + 300 > w) x = camera.x + n.cx * camera.k - (n.w / 2) * camera.k - 312;
+      card.style.left = Math.max(8, Math.min(w - 308, x)) + 'px'; card.style.top = Math.max(48, Math.min(h - 170, y)) + 'px';
+    }
+
+    // keyboard: walk the tree like the outline
+    svg.addEventListener('keydown', (e) => {
+      const n = byKey.get(sel); const { w, h } = view();
+      if (e.key === 'Escape') { connectMode(null); chooser.hidden = true; select(null); }
+      else if (e.key === '+' || e.key === '=') zoomAt(w / 2, h / 2, 1.25);
+      else if (e.key === '-' || e.key === '_') zoomAt(w / 2, h / 2, 0.8);
+      else if (e.key === '0') fit();
+      else if ((e.key === 'f' || e.key === 'F') && n) flyToNode(n);
+      else if (e.key === 'Enter' && n) ctx.open(n.key, n.id);
+      else if (e.key === ' ' && n) { e.preventDefault(); if (n.count) toggle(n.key); }
+      else if (e.key.startsWith('Arrow')) {
+        e.preventDefault(); if (!n) { select(nodes[0] && nodes[0].key); return; }
+        let m = null;
+        if (e.key === 'ArrowDown') m = n.parent;
+        else if (e.key === 'ArrowUp') { if (n.count && !n.open) { toggle(n.key, true); m = byKey.get(n.key).kids[0]; } else m = n.kids[Math.floor(n.kids.length / 2)]; }
+        else { const row = nodes.filter((x) => x.depth === n.depth).sort((a, b) => a.x - b.x); const i = row.indexOf(n); m = row[i + (e.key === 'ArrowRight' ? 1 : -1)]; }
+        if (m) { select(m.key); const sx = camera.x + m.x * camera.k, sy = camera.y + m.y * camera.k; if (sx < 80 || sx > w - 80 || sy < 60 || sy > h - 60) flyToNode(m, camera.k); }
+      } else return;
+      e.preventDefault();
+    });
+
+    tools.addEventListener('click', (e) => {
+      const z = e.target.closest('button') && e.target.closest('button').dataset.z; const { w, h } = view();
+      if (z === 'in') zoomAt(w / 2, h / 2, 1.3); if (z === 'out') zoomAt(w / 2, h / 2, 1 / 1.3); if (z === 'fit') fit();
+      if (z === 'me') { const n = byKey.get(sel) || nodes.find((x) => x.id === ctx.current()); if (n) { select(n.key); flyToNode(n); } }
+      if (z === 'more') { const deepest = Math.max(0, ...nodes.filter((n) => n.open || !n.count).map((n) => n.depth)); for (const n of nodes) if (n.count && !n.open && n.depth <= deepest) { opened.add(n.key); shut.delete(n.key); } saveOpen(); render(); setTimeout(() => fit(), 280); }
+      if (z === 'less') { for (const n of nodes) if (n.depth >= 1) { shut.add(n.key); opened.delete(n.key); } saveOpen(); render(); setTimeout(() => fit(), 280); }
+    });
+    new ResizeObserver(() => moveCard()).observe(wrap);
+
+    return {
+      show(m, focus) {
+        const again = m === mode && focus === focusId && fitted; mode = m; focusId = focus; render(again);
+        if (!again) { fitted = true; fit(0); const cur = nodes.find((n) => n.id === ctx.current()); if (cur && m === 'tree' && cur.depth > 1) { select(cur.key); flyToNode(cur, Math.max(0.9, camera.k)); } }
+      },
+      refresh() { render(); if (sel && !byKey.get(sel)) select(null); else if (sel) select(sel); },
+      fit, select,
+    };
+  }
+  window.MCGrove = { mount: (wrap, ctx) => Grove(wrap, ctx) };
+})();

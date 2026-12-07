@@ -151,3 +151,69 @@ button { font: inherit; color: inherit; }
   .mc-below { grid-template-columns: 1fr; }
   .mc-title { font-size: 24px; }
 }
+
+/* ---- the living canvas (Tree / Forest): full width and height, zoom and pan instead of shrinking ---- */
+body.mc-wide #page { max-width: none; padding: 10px 14px 10px; }
+body.mc-wide .mc-mapwrap { height: calc(100vh - 150px); min-height: 380px; }
+.mc-mapwrap { overflow: hidden; background: linear-gradient(#f7f9fc, #eef3f8 70%); touch-action: none; user-select: none; }
+.mc-grove { width: 100%; height: 100%; display: block; cursor: grab; outline: none; }
+.mc-grove.panning { cursor: grabbing; }
+.mc-grove.connecting, .mc-grove.connecting .n { cursor: crosshair; }
+.mc-grove .ground { fill: #e9e1d3; }
+.mc-grove .ground-line { stroke: #cdbf9f; stroke-width: 2; }
+.mc-grove .trunk { stroke: #7a5a3a; stroke-width: 12; stroke-linecap: round; }
+.mc-grove .br { fill: none; stroke: #9b7b58; stroke-linecap: round; opacity: .8; }
+.mc-grove .touch { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 5; opacity: .75; }
+.mc-grove .root { fill: none; stroke: #7a5a3a; stroke-width: 3; stroke-dasharray: 2 6; stroke-linecap: round; }
+.mc-grove .rel { fill: none; stroke: #c2410c; stroke-width: 2.2; cursor: pointer; }
+.mc-grove .rel:hover { stroke-width: 4; }
+.mc-grove .rel.temp { stroke-dasharray: 6 4; pointer-events: none; }
+.mc-grove .link { fill: none; stroke: #6b7fa8; stroke-width: 1.5; stroke-dasharray: 2 4; pointer-events: none; }
+.mc-grove .n { cursor: pointer; }
+.mc-grove .n rect { fill: #fff; stroke: #c9d2c0; stroke-width: 1.2; transition: stroke .15s, fill .15s; }
+.mc-grove .n text { font-size: 13px; fill: #22303f; pointer-events: none; }
+.mc-grove .n.top rect { fill: #e6f2df; stroke: #8fb07c; stroke-width: 1.6; }
+.mc-grove .n.top text { font-weight: 600; font-size: 14px; }
+.mc-grove .n.top.bush rect { fill: #f4eedc; stroke: #c2ab73; }
+.mc-grove .n.top.colony rect { fill: #e5f0ee; stroke: #6fa79b; }
+.mc-grove .n.shared rect { stroke: var(--accent); stroke-width: 2; }
+.mc-grove .n.cur rect { fill: var(--accent-soft); }
+.mc-grove .n.sel rect { stroke: #1d3f8c; stroke-width: 3; }
+.mc-grove .n.drop rect { stroke: #16a34a; stroke-width: 3.5; fill: #eafbe9; }
+.mc-grove .n.hit rect { fill: #fff3b0; stroke: #d4a20b; stroke-width: 2.5; }
+.mc-grove .n.ghost { opacity: .6; pointer-events: none; }
+.mc-grove .fold circle { fill: #f2f5f9; stroke: #b9c3d0; }
+.mc-grove .fold text { font-size: 10.5px; font-weight: 600; fill: #44536a; }
+.mc-grove .fold:hover circle { fill: var(--accent); stroke: var(--accent); }
+.mc-grove .fold:hover text { fill: #fff; }
+/* hover lights the path to the ground and what it touches; the rest steps back */
+.mc-grove.lit .n:not(.on), .mc-grove.lit .br:not(.on) { opacity: .35; }
+.mc-grove.lit .touch:not(.on) { opacity: .2; }
+.mc-grove .br.on { opacity: 1; stroke: #6f4f2f; }
+.mc-grove.finding .n:not(.hit):not(.top) { opacity: .4; }
+/* far away: leaves become dots, only trees keep their names */
+.mc-grove.far .n:not(.top):not(.sel):not(.hit) text, .mc-grove.far .fold { display: none; }
+.mc-grove.very-far .n:not(.top) rect { rx: 17; }
+.mc-grove-tools { position: absolute; top: 8px; left: 8px; display: flex; gap: 4px; align-items: center; background: rgba(255,255,255,.92); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+.mc-grove-tools button { border: 0; background: none; padding: 5px 9px; border-radius: 7px; cursor: pointer; color: var(--ink2); font-size: 13px; }
+.mc-grove-tools button:hover { background: var(--accent-soft); color: #1d3f8c; }
+.mc-grove-tools .sep { width: 1px; height: 20px; background: var(--line); margin: 0 3px; }
+.mc-grove-tools .find { border: 1px solid var(--line); border-radius: 7px; padding: 4px 8px; width: 170px; font: inherit; font-size: 13px; }
+.mc-grove-tools .hits { font-size: 12px; color: var(--ink3); min-width: 50px; }
+.mc-grove-trees { position: absolute; top: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 45%; }
+.mc-grove-trees button { border: 1px solid var(--line); background: rgba(255,255,255,.92); border-radius: 16px; padding: 4px 11px; cursor: pointer; font-size: 12.5px; color: var(--ink); }
+.mc-grove-trees button:hover { border-color: var(--accent); color: var(--accent); }
+.mc-grove-card { position: absolute; width: 296px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 26px rgba(20,30,50,.16); padding: 10px 12px; font-size: 13px; z-index: 5; }
+.mc-grove-card b { display: block; font-size: 14px; margin-bottom: 4px; }
+.mc-grove-card p { margin: 0 0 6px; color: var(--ink2); max-height: 6.5em; overflow: hidden; }
+.mc-grove-card small { display: block; color: var(--ink3); margin-bottom: 8px; }
+.mc-grove-card .acts { display: flex; flex-wrap: wrap; gap: 4px; }
+.mc-grove-card .acts button { border: 1px solid var(--line); background: var(--panel); border-radius: 7px; padding: 4px 8px; cursor: pointer; font-size: 12.5px; }
+.mc-grove-card .acts button:hover { border-color: var(--accent); color: var(--accent); }
+.mc-grove-card .acts .danger:hover { border-color: #c0392b; color: #c0392b; }
+.mc-grove-card .lbl { width: 100%; margin-top: 8px; border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; font: inherit; font-size: 12.5px; box-sizing: border-box; }
+.mc-grove-card .dim { color: var(--ink3); }
+.mc-grove-hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); background: rgba(34,48,63,.82); color: #fff; font-size: 12px; padding: 5px 12px; border-radius: 14px; pointer-events: none; transition: opacity .6s; white-space: nowrap; }
+.mc-grove-hint.gone { opacity: 0; }
+.mc-grove-drag { position: fixed; z-index: 1000; background: #22303f; color: #fff; font-size: 12px; padding: 4px 9px; border-radius: 8px; pointer-events: none; }
+@media (max-width: 760px) { .mc-grove-trees { top: auto; bottom: 8px; right: 8px; max-width: 70%; } .mc-grove-tools .find { width: 110px; } .mc-grove-hint { display: none; } }
