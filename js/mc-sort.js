@@ -140,7 +140,7 @@
       <button data-a="add" title="Paste or type information: one note, or one per paragraph or line">＋ Add to Unsorted</button>
       <button data-a="files" title="Bring in text files (.txt .md .html .csv): each becomes a note in Unsorted">📂 Files…</button>
       <button data-a="web" title="Bring in an organised dataset from Wikipedia: as folders, or as a sorting test to see how well MindCraft sorts">🌐 From the web…</button>
-      <button data-a="site" title="A website: start at its index.html, follow the links, see its map and plan changes">🗂 A website…</button>
+      <button data-a="site" title="A website: its folders and files as they really are (the address you give is the root), links as connections, and what can’t be known as questions">🗂 A website…</button>
       <button data-a="score" title="Sorting test: how often the top suggestion is the folder Wikipedia’s editors chose">📊 Score</button>
       <button data-a="pencilAll" title="Pencil in the best suggestion for every unsorted note: nothing moves yet, you see them first">✏ Pencil in best guesses</button>
       <button data-a="review" title="See every pencilled place, tick what to keep, then commit">👁 Preview &amp; commit</button>

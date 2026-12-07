@@ -138,9 +138,7 @@
     const elsewhere = S().placesOf(an.id).filter((p) => p.id !== at.id);
     const also = elsewhere.length ? `<div class="touches"><h4>Also filed in ${elsewhere.length} other place${elsewhere.length === 1 ? '' : 's'} <small>(where trees touch)</small></h4>${elsewhere.slice(0, 20).map((p) => { const pp = S().pathOf(p); return `<a class="tch" data-gob="${p.id}" style="--g:${caseHue(pp[0] && pp[0].id)}" title="Open it there"><b>${esc(pp.slice(-2, -1)[0]?.title || '')}</b><small>${esc(pp[0]?.title || '')}</small></a>`; }).join('')}</div>` : '';
     // the specific bits on this page to zoom to: its headings, or what a code sheet defines
-    const tmp = document.createElement('div'); tmp.innerHTML = body;
-    const bits = [...tmp.querySelectorAll('h2,h3,h4')].map((h, i) => ({ k: 'h', i, t: h.textContent.trim() })).filter((x) => x.t && !/^(Plan|Text.*|What it defines.*|Styles it names.*|Headings)$/.test(x.t))
-      .concat(tmp.querySelector('pre') ? [...tmp.querySelectorAll('p code')].map((c) => ({ k: 'c', t: c.textContent.trim() })) : []).slice(0, 80);
+    const tmp = document.createElement('div'); tmp.innerHTML = body; const nav = bitsNav(tmp);
     r.innerHTML = `<div class="rbar"><span class="kind" title="How deep you are: binder › section › page › the detail">${lvl}</span><nav class="crumbs">${crumbs}</nav>
         <button data-r="zoom" class="${zoomed ? 'on' : ''}" title="${zoomed ? 'Zoom out: the shelves again (Esc or Z)' : 'Zoom in: the page fills the screen (Z)'}">${zoomed ? '🔍 Zoom out' : '🔍 Zoom in'}</button>
         <button data-r="prev" title="The section before (PageUp)">‹</button><button data-r="next" title="The next section (PageDown)">›</button>
@@ -149,7 +147,7 @@
         ${binder ? `<div class="rings"><i></i><i></i><i></i></div>` : ''}
         <article class="sheet">${grows}<h2>${esc(M().iconOf(an.id))} ${esc(an.title || 'Untitled')}</h2>
           ${reader.at === reader.bid && binder ? `<div class="toc"><h4>In this binder</h4><ol>${kids(an.id).map((k) => `<li><a data-sec="${k.id}">${esc(M().titleOf(k.note))}</a>${kids(k.note).length ? ` <small>${kids(k.note).length} inside</small>` : ''}</li>`).join('')}</ol></div>` : ''}
-          ${bits.length > 1 ? `<nav class="onpage"><b title="Click one to zoom straight to it">On this page</b>${bits.map((x) => `<a data-bit="${x.k}" data-i="${x.k === 'h' ? x.i : esc(x.t)}">${x.k === 'c' ? `<code>${esc(x.t)}</code>` : esc(x.t)}</a>`).join('')}</nav>` : ''}
+          ${nav}
           ${subs.length && reader.at !== reader.bid ? `<div class="pages"><h4>${subs.length} page${subs.length === 1 ? '' : 's'} in “${esc(an.title)}”</h4><div class="cards">${subs.slice(0, 120).map((k) => { const kn = note(k.note) || {}; const tx = (kn.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 110); const n2 = kids(k.note).length; return `<a class="pcard" data-sec="${k.id}" title="Open “${esc(M().titleOf(k.note))}”"><b>${esc(M().iconOf(k.note))} ${esc(M().titleOf(k.note))}</b><span>${esc(tx) || '<i>empty</i>'}</span>${n2 ? `<small>${n2} inside</small>` : ''}</a>`; }).join('')}</div></div>` : ''}
           <div class="content">${body}</div>
           ${also}${touches}
@@ -158,6 +156,29 @@
       </div>`;
     r.hidden = false; if (anim) { r.classList.remove('opening'); void r.offsetWidth; r.classList.add('opening'); }
     const sh = r.querySelector('.sheet'); if (sh) sh.scrollTop = 0;
+    const lv = r.querySelector('.content .mc-live'); if (lv) liveFill(lv, at, r);
+  }
+  // the specific bits on a page to zoom to: its headings, or what a code sheet defines
+  function bitsNav(el) {
+    const bits = [...el.querySelectorAll('h2,h3,h4')].map((h, i) => ({ k: 'h', i, t: h.textContent.trim() })).filter((x) => x.t && !/^(Plan|Text.*|What it defines.*|Styles it names.*|Headings)$/.test(x.t))
+      .concat(el.querySelector('pre') ? [...el.querySelectorAll('p code')].map((c) => ({ k: 'c', t: c.textContent.trim() })) : []).slice(0, 80);
+    return bits.length > 1 ? `<nav class="onpage"><b title="Click one to zoom straight to it">On this page</b>${bits.map((x) => `<a data-bit="${x.k}" data-i="${x.k === 'h' ? x.i : esc(x.t)}">${x.k === 'c' ? `<code>${esc(x.t)}</code>` : esc(x.t)}</a>`).join('')}</nav>` : '';
+  }
+  // a mapped site's script or style is read from its real file when it is opened, never an old copy. The site's address is
+  // on the nearest note above with a siteRoot, so a map can be moved under anything and still find its files.
+  function siteRootOf(b) { const path = S().pathOf(b); for (let i = path.length - 1; i >= 0; i--) { const t = (path[i].tags || []).find((x) => x.name === 'siteRoot'); if (t) return t.value; } return null; }
+  const liveCache = new Map();
+  async function liveFill(el, at, r) {
+    const f = el.dataset.file, root = siteRootOf(at);
+    if (!root) { el.innerHTML = '<p class="dim">❓ Where this site lives isn’t known: no note above it has its address (siteRoot).</p>'; return; }
+    const url = root + f.split('/').map(encodeURIComponent).join('/');
+    let txt = liveCache.get(url);
+    if (txt == null) { el.innerHTML = `<p class="dim">Reading ${esc(f)} from the server…</p>`; try { const res = await fetch(url, { credentials: 'same-origin' }); txt = res.ok ? await res.text() : null; } catch (e) { txt = null; } if (txt != null) liveCache.set(url, txt); }
+    if (!el.isConnected) return;
+    if (txt == null) { el.innerHTML = `<p class="dim">❓ ${esc(f)} couldn’t be read from the server: moved, renamed or gone?</p>`; return; }
+    el.innerHTML = window.MCSite && MCSite.codeView ? MCSite.codeView(f, txt) : `<pre><code>${esc(txt.slice(0, 30000))}</code></pre>`;
+    const art = r.querySelector('.sheet'); if (!art) return; const old = art.querySelector('nav.onpage'); const nv = bitsNav(art.querySelector('.content'));
+    if (nv) { const t = document.createElement('div'); t.innerHTML = nv; if (old) old.replaceWith(t.firstElementChild); else art.querySelector('.content').before(t.firstElementChild); }
   }
   // ---------------------------------------------------------------- the forest and the books are the same notes: go back and forth
   // a bookcase's colour, the same one its shelf uses, so a note from another tree shows where it lives
