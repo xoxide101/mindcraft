@@ -27,7 +27,7 @@
   function treesOfNote(id) { const out = new Map(); for (const b of S.placesOf(id)) { const t = treeOfBranch(b); if (t) out.set(t.id, t); } return [...out.values()]; }
   const ICON = { person: '🌳', ai: '🌲', sprout: '🌱', colony: '🌴', group: '🌴', class: '🌴' };   // a tree = one individual; a colony grows from roots shared with them
   // tags people see: the look of a note (mcShape, colour…) and the forest's own marks stay out of the chips
-  const shownTags = (n) => (n.tags || []).filter((t) => !['tree', 'bush'].includes(t.name) && !(window.MCStyle && MCStyle.isStyleTag(t.name)));
+  const shownTags = (n) => (n.tags || []).filter((t) => !['tree', 'bush'].includes(t.name) && !(window.MCStyle && MCStyle.isStyleTag(t.name)) && !(window.MCJob && MCJob.isJobTag(t.name)));
   function iconOf(n, b) {
     const own = tag(n, 'mcIcon'); if (own && own.value) return own.value;
     if (isTree(n)) return ICON[tag(n, 'tree').value] || '🌳';
@@ -286,6 +286,7 @@
     $('#viewPage').hidden = view !== 'page'; $('#viewCards').hidden = view !== 'cards'; $('#viewMap').hidden = !(view === 'tree' || view === 'forest');
     $('#viewFolders').hidden = view !== 'folders'; $('#viewSort').hidden = view !== 'sort'; $('#viewGraph').hidden = !(view === 'graph' || view === 'g3d'); $('#viewLibrary').hidden = view !== 'library';
     if (window.MCGraph) MCGraph.pause(!(view === 'graph' || view === 'g3d'));
+    drawJob(view === 'page' ? n : null);
     if (view === 'page') { if (!editor) makeEditor(); editor.setHtml(n.html || ''); dirty = false; drawBelow(); }
     else if (view === 'cards') drawCards();
     else if (view === 'sort') { if (!MCSort.isMounted()) MCSort.mount($('#viewSort')); MCSort.draw(); }
@@ -293,6 +294,12 @@
     else if (view === 'graph' || view === 'g3d') { if (!MCGraph.isMounted()) MCGraph.mount($('#viewGraph')); MCGraph.show(view === 'g3d' ? '3d' : '2d'); }
     else if (view === 'library') { if (!MCLibrary.isMounted()) MCLibrary.mount($('#viewLibrary')); MCLibrary.draw(); }
     else drawGrown(view);
+  }
+  // a job card (Job Branch) sits above the page: the facts of an opportunity, the page below is your own notes on it
+  function drawJob(n) {
+    const jc = $('#jobCard'); if (!jc || !window.MCJob) return;
+    if (!jc.dataset.m) { MCJob.mount(jc); jc.dataset.m = '1'; }
+    if (n && MCJob.shows(n)) MCJob.draw(n, jc); else { jc.hidden = true; jc.innerHTML = ''; }
   }
   function drawCrumbs() {
     const b = S.branches.get(cur.branch); const path = S.pathOf(b);

@@ -778,3 +778,56 @@ html, body { overflow-x: hidden; }
 .mc-legend-panel .mcg-show select { max-width: 150px; font-size: 11.5px; }
 .mc-legend-panel .lp-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink3, #888); }
 .mc-graphwrap.is3d .mc-legend-panel .mcg-show { color: #c9d3e6; border-color: #2a3550; }
+
+/* ---------- Job Branch: the opportunity card above the page */
+.mc-jobcard { margin: 0 0 14px; }
+.jc { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; }
+.jc-stage { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--line2); }
+.jc-st { border: 1px solid var(--line); background: var(--panel-2); border-radius: 14px; padding: 4px 12px; cursor: pointer; color: var(--ink2); }
+.jc-st.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.jc-arrow { color: var(--ink3); }
+.jc-state { font-weight: 600; }
+.jc-b { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 4px 10px; cursor: pointer; text-decoration: none; color: var(--ink); white-space: nowrap; }
+.jc-b:hover, .jc-st:hover { border-color: var(--accent); }
+.jc-took { border-color: #7cc48a; }
+.jc-s h4 { margin: 2px 0 6px; font-size: 13px; color: var(--ink2); text-transform: none; }
+.jc-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.jc-row .jc-f { flex: 1; min-width: 220px; }
+.jc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px 14px; }
+.jc-f { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.jc-f > span { flex: none; width: 92px; color: var(--ink2); font-size: 12.5px; }
+.jc-f input, .jc-f select { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; background: #fff; }
+.jc-f input:focus, .jc-f select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.jc-f.sug input, .jc-f.sug select, .jc-f.sug .jc-pickbox, .jc-f.sug .jc-ticks { background: #fff8d6; border-color: #e6c84a; }
+.jc-wide { margin: 6px 0; }
+.jc-ticks { display: flex; flex-wrap: wrap; gap: 4px 14px; border: 1px solid transparent; border-radius: 6px; padding: 2px 4px; }
+.jc-ticks label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.jc-pay { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+.jc-pay input { width: 70px; flex: 1; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; }
+.jc-pay select { border: 1px solid var(--line); border-radius: 6px; padding: 4px; font: inherit; }
+.jc-pickbox { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; background: #fff; }
+.jc-pickbox input { border: 0 !important; outline: 0 !important; padding: 3px 2px !important; flex: 1; min-width: 90px; }
+.jc-chip { display: inline-flex; align-items: center; gap: 2px; background: var(--accent-soft); border-radius: 12px; padding: 1px 4px 1px 8px; }
+.jc-chip a { cursor: pointer; color: #1d3f8c; }
+.jc-chip button { border: 0; background: none; cursor: pointer; color: var(--ink3); padding: 0 3px; }
+.jc-dd { position: fixed; z-index: 60; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.14); padding: 4px; display: flex; flex-direction: column; max-height: 280px; overflow: auto; }
+.jc-dd button { text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 6px; cursor: pointer; font: inherit; }
+.jc-dd button:hover { background: var(--accent-soft); }
+.jc-dd i { color: var(--ink3); font-size: 12px; margin-left: 6px; }
+.jc-hint { color: var(--ink3); font-size: 12.5px; }
+.jc-copy { border: 1px solid var(--line2); border-radius: 8px; padding: 6px 10px; margin-top: 6px; background: var(--panel-2); }
+.jc-copy summary { cursor: pointer; color: var(--ink2); }
+.jc-copybody { max-height: 320px; overflow: auto; background: #fff; border-radius: 6px; padding: 6px 10px; margin-top: 6px; }
+.jc-older { margin-top: 6px; font-size: 12.5px; } .jc-older a { cursor: pointer; color: var(--accent); }
+.jc-iv, .jc-tab { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+.jc-iv th, .jc-tab th { text-align: left; font-weight: 600; color: var(--ink2); font-size: 12px; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.jc-iv td, .jc-tab td { padding: 3px 6px; border-bottom: 1px solid var(--line2); }
+.jc-iv input, .jc-iv select { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 3px 5px; font: inherit; }
+.jc-iv a, .jc-tab a { cursor: pointer; color: var(--accent); }
+.jc-stars button { border: 0; background: none; font-size: 18px; color: #d5d9e0; cursor: pointer; padding: 0 1px; }
+.jc-stars button.on { color: #e3a21a; }
+.mc-dialog:has(.jc-paste) { width: min(760px, 100%); } .jc-paste { min-width: 0; }
+.jc-box { min-height: 220px; max-height: 50vh; overflow: auto; border: 1px dashed var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 8px; background: #fff; }
+.jc-box:empty::before { content: 'Paste here (Ctrl+V)'; color: var(--ink3); }
+.jc-why { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.jc-paste .jc-f { width: 100%; } .jc-paste .jc-f input { width: 100%; box-sizing: border-box; }
