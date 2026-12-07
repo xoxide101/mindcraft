@@ -38,27 +38,84 @@
     const saveOpen = () => { localStorage.setItem(OPEN_KEY, JSON.stringify([...opened].slice(-3000))); localStorage.setItem(SHUT_KEY, JSON.stringify([...shut].slice(-3000))); };
     const isOpen = (key, depth) => (shut.has(key) ? false : opened.has(key) ? true : depth < (mode === 'forest' ? 2 : 3));
 
-    // ---------------------------------------------------------------- layout: leaves spread along the top, parents over
-    // their children, each tree standing on the ground; the size of a note never depends on how many there are
+    // ---------------------------------------------------------------- layout: each tree shaped by its own organisation
+    // No shared rows and no equal slots: a branch rises by how much grows from it (heavy branches reach higher, small
+    // ones stay near their parent), subtrees pack against each other's real outline (a small branch tucks in under a
+    // big neighbour's canopy), and a note with many plain leaves holds them in a bunch above it instead of a long row.
+    // Each tree then gets its own scale so the whole forest fits in about 4 screens: big trees shrink, small ones don't.
+    const GAP = 18, H = NODE_H;
+    const overlapY = (a, b) => a.y0 < b.y1 + 8 && b.y0 < a.y1 + 8;
+    function shiftFor(placed, boxes, gap, minShift) {
+      let s = minShift;
+      for (const b of boxes) for (const a of placed) if (overlapY(a, b)) s = Math.max(s, a.x1 + gap - b.x0);
+      return s;
+    }
+    const move = (boxes, dx, dy) => boxes.map((b) => ({ x0: b.x0 + dx, x1: b.x1 + dx, y0: b.y0 + dy, y1: b.y1 + dy }));
+    // shape(n): place n's subtree relative to n at (0,0); sets kid.dx/dy (relative to the parent); returns its boxes
+    function shape(n) {
+      const me = { x0: -n.w / 2, x1: n.w / 2, y0: -H / 2, y1: H / 2 };
+      if (!n.kids.length) { n.size = 1; return [me]; }
+      const branches = n.kids.filter((k) => k.kids.length), leaves = n.kids.filter((k) => !k.kids.length);
+      const units = [];   // { anchor x (relative), boxes }
+      for (const k of n.kids) {
+        if (!k.kids.length && leaves.length > 3) continue;   // these go in the bunch
+        const kb = shape(k); const lift = k.kids.length ? 70 + 16 * Math.log2(1 + k.size) : 62;
+        k.dy = -lift; units.push({ nodes: [k], boxes: move(kb, 0, -lift) });
+      }
+      n.size = 1 + branches.reduce((a, k) => a + k.size, 0) + leaves.length;
+      if (leaves.length > 3) {   // a bunch: up to 5 rows per column, columns side by side, rising from the note
+        const rows = Math.min(5, Math.ceil(Math.sqrt(leaves.length * 1.6))); const colW = Math.max(...leaves.map((l) => l.w)) + 10;
+        const cols = Math.ceil(leaves.length / rows); const boxes = [];
+        leaves.forEach((l, i) => { const c = Math.floor(i / rows), r = i % rows; l.dx = (c - (cols - 1) / 2) * colW; l.dy = -(58 + r * (H + 8)); l.bunch = true; l.size = 1; boxes.push({ x0: l.dx - l.w / 2, x1: l.dx + l.w / 2, y0: l.dy - H / 2, y1: l.dy + H / 2 }); });
+        // the bunch sits in the middle of the branches, where it reads as "what this note holds"
+        units.splice(Math.floor(units.length / 2), 0, { nodes: leaves, boxes: move(boxes, 0, 0), bunch: true });
+      }
+      // pack the units left to right against each other's outline
+      const placed = []; let lastAnchor = -Infinity;
+      for (const u of units) {
+        const anchor = u.bunch ? 0 : 0; const minShift = placed.length ? lastAnchor + 40 - anchor : 0;
+        const sh = placed.length ? shiftFor(placed, u.boxes, GAP, minShift) : 0;
+        u.shift = sh; for (const b of move(u.boxes, sh, 0)) placed.push(b); lastAnchor = sh;
+      }
+      // the note stands over the middle of what grows from it
+      const mid = units.length ? (units[0].shift + units[units.length - 1].shift) / 2 : 0;
+      for (const u of units) for (const k of u.nodes) k.dx = (k.bunch ? k.dx : 0) + u.shift - mid;
+      return [me, ...move(placed, -mid, 0)];
+    }
     function layout() {
       nodes = []; byKey = new Map();
-      const tops = ctx.tops(mode, focusId); let x = 0;
-      const width = (t) => Math.max(LEAF_MIN, Math.min(260, t.length * 7.4 + 54));
+      const tops = ctx.tops(mode, focusId);
+      const width = (t) => Math.max(120, Math.min(260, t.length * 7.4 + 54));
+      const trees = [];
       for (const top of tops) {
-        const seen = new Set();
+        const seen = new Set(); const before = nodes.length;
         const build = (bid, id, depth, parent) => {
-          const t = ctx.title(id); const n = { key: bid, id, depth, parent, kids: [], w: width(t), title: t, top: depth === 0 };
+          const t = ctx.title(id); const n = { key: bid, id, depth, parent, kids: [], w: width(t), title: t, top: depth === 0, dx: 0, dy: 0 };
           const kids = seen.has(id) ? [] : ctx.kids(id); seen.add(id);
           n.count = kids.length; n.open = kids.length > 0 && isOpen(bid, depth);
           nodes.push(n); byKey.set(bid, n);
           if (n.open) for (const k of kids) n.kids.push(build(k.bid, k.id, depth + 1, n));
-          if (!n.kids.length) { n.x = x + n.w / 2; x += n.w + 14; } else n.x = (n.kids[0].x + n.kids[n.kids.length - 1].x) / 2;
-          n.y = -40 - depth * ROW;
           return n;
         };
-        const before = nodes.length; const root = build(top.bid, top.id, 0, null); root.tree = top; for (let i = before; i < nodes.length; i++) nodes[i].root = root; x += GAP_TREES;
+        const root = build(top.bid, top.id, 0, null); root.tree = top; for (let i = before; i < nodes.length; i++) nodes[i].root = root;
+        const boxes = shape(root); const x0 = Math.min(...boxes.map((b) => b.x0)), x1 = Math.max(...boxes.map((b) => b.x1)), y0 = Math.min(...boxes.map((b) => b.y0));
+        trees.push({ root, boxes, w: x1 - x0, h: -y0 + H });
       }
-      return { w: Math.max(x - GAP_TREES, 1), h: Math.max(...nodes.map((n) => -n.y), 1) + 60 };
+      // each tree its own scale: the forest fits in about 4 screens across and 4 down
+      const v = view(); const sw = Math.max(v.w, (screen && screen.width) || 0, 1280), shh = Math.max(v.h, (screen && screen.height) || 0, 800); const maxW = sw * 4, maxH = shh * 4 - 80;   // 4 × the screen
+      let cap = Infinity; const total = (c) => trees.reduce((a, t) => a + Math.min(t.w, c), 0) + GAP_TREES * (trees.length - 1);
+      if (mode === 'forest' && total(Infinity) > maxW) { let lo = 100, hi = Math.max(...trees.map((t) => t.w)); for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; total(m) > maxW ? (hi = m) : (lo = m); } cap = lo; }
+      const placed = []; let lastX = -Infinity;
+      for (const t of trees) {
+        const sc = Math.min(1, cap / t.w, maxH / t.h); t.root.s = sc;
+        const rootY = -(H / 2 + 8) * sc;
+        const boxes = t.boxes.map((b) => ({ x0: b.x0 * sc, x1: b.x1 * sc, y0: b.y0 * sc + rootY, y1: b.y1 * sc + rootY }));
+        const sh = placed.length ? shiftFor(placed, boxes, GAP_TREES, lastX + 60) : 0; lastX = sh;
+        for (const b of boxes) placed.push({ ...b, x0: b.x0 + sh, x1: b.x1 + sh });
+        const walk = (n, x, y) => { n.x = x; n.y = y; n.s = sc; for (const k of n.kids) walk(k, x + k.dx * sc, y + k.dy * sc); };
+        walk(t.root, sh, rootY);
+      }
+      return { w: Math.max(1, ...placed.map((b) => b.x1)), h: Math.max(1, ...nodes.map((n) => -n.y)) + 60 };
     }
 
     // ---------------------------------------------------------------- drawing
@@ -70,7 +127,7 @@
       el('rect', { x: -4000, y: 0, width: size.w + 8000, height: 4000, class: 'ground' }, gGround);
       el('line', { x1: -4000, y1: 0, x2: size.w + 4000, y2: 0, class: 'ground-line' }, gGround);
       for (const n of nodes) {
-        if (n.parent) n.edge = el('path', { class: 'br', 'stroke-width': Math.max(1.6, 10 - n.depth * 2.4), 'data-k': n.key }, gEdges);
+        if (n.parent) n.edge = el('path', { class: 'br' + (n.bunch ? ' twig' : ''), 'stroke-width': (n.bunch ? 1.3 : Math.min(11, 1.6 + 2.2 * Math.log2(1 + (n.size || 1)))) * n.s, 'data-k': n.key }, gEdges);
         else n.trunk = el('path', { class: 'trunk' }, gEdges);
         const g = el('g', { class: 'n' + (n.top ? ' top ' + ctx.kind(n.id) : '') + (n.id === ctx.current() ? ' cur' : '') + (n.key === sel ? ' sel' : '') + (ctx.shared(n.id) ? ' shared' : ''), 'data-k': n.key }, gNodes);
         el('rect', { x: -n.w / 2, y: -NODE_H / 2, width: n.w, height: NODE_H, rx: n.top ? 8 : 17, filter: 'url(#gShadow)' }, g);
@@ -108,18 +165,18 @@
     }
     function place() {
       for (const n of nodes) {
-        n.g.setAttribute('transform', `translate(${n.cx},${n.cy})`);
-        if (n.edge) { const p = n.parent; const y0 = p.cy - NODE_H / 2, y1 = n.cy + NODE_H / 2; n.edge.setAttribute('d', `M${p.cx},${y0} C${p.cx},${(y0 + y1) / 2} ${n.cx},${(y0 + y1) / 2 + 10} ${n.cx},${y1}`); }
-        if (n.trunk) n.trunk.setAttribute('d', `M${n.cx},${n.cy + NODE_H / 2} L${n.cx},0`);
+        n.g.setAttribute('transform', `translate(${n.cx},${n.cy}) scale(${n.s})`);
+        if (n.edge) { const p = n.parent; const y0 = p.cy - (NODE_H / 2) * p.s, y1 = n.cy + (NODE_H / 2) * n.s; n.edge.setAttribute('d', `M${p.cx},${y0} C${p.cx},${(y0 + y1) / 2} ${n.cx},${(y0 + y1) / 2 + 10} ${n.cx},${y1}`); }
+        if (n.trunk) { n.trunk.setAttribute('d', `M${n.cx},${n.cy + (NODE_H / 2) * n.s} L${n.cx},0`); n.trunk.setAttribute('stroke-width', 12 * n.s); }
       }
-      for (const p of gTouch.children) { const [a, b] = p._ab; const top = Math.min(a.cy, b.cy) - 60 - Math.abs(a.cx - b.cx) * 0.08; p.setAttribute('d', `M${a.cx},${a.cy - NODE_H / 2} C${a.cx},${top} ${b.cx},${top} ${b.cx},${b.cy - NODE_H / 2}`); }
+      for (const p of gTouch.children) { const [a, b] = p._ab; const top = Math.min(a.cy, b.cy) - 60 - Math.abs(a.cx - b.cx) * 0.08; p.setAttribute('d', `M${a.cx},${a.cy - (NODE_H / 2) * a.s} C${a.cx},${top} ${b.cx},${top} ${b.cx},${b.cy - (NODE_H / 2) * b.s}`); }
       for (const p of gRoots.children) { const [a, b] = p._ab; const d = 26 + Math.abs(a.cx - b.cx) * 0.06; p.setAttribute('d', `M${a.cx},4 C${a.cx},${d} ${b.cx},${d} ${b.cx},4`); }
       for (const p of gRel.children) { const [a, b] = p._ab; const e = edgePts(a, b); const mx = (e.x1 + e.x2) / 2, my = (e.y1 + e.y2) / 2 - Math.min(80, Math.abs(e.x2 - e.x1) * 0.15) - 20; p.setAttribute('d', `M${e.x1},${e.y1} Q${mx},${my} ${e.x2},${e.y2}`); }
       for (const p of gLinks.children) { const [a, b] = p._ab; p.setAttribute('d', `M${a.cx},${a.cy} Q${(a.cx + b.cx) / 2},${Math.min(a.cy, b.cy) - 50} ${b.cx},${b.cy}`); }
     }
     // where a line meets a note: on the edge of its box, not its middle
     function edgePts(a, b) {
-      const clip = (n, ox, oy) => { const dx = ox - n.cx, dy = oy - n.cy; const sx = dx ? (n.w / 2 + 3) / Math.abs(dx) : 1e9, sy = dy ? (NODE_H / 2 + 3) / Math.abs(dy) : 1e9; const t = Math.min(sx, sy, 1); return { x: n.cx + dx * t, y: n.cy + dy * t }; };
+      const clip = (n, ox, oy) => { const dx = ox - n.cx, dy = oy - n.cy; const sx = dx ? ((n.w / 2) * n.s + 3) / Math.abs(dx) : 1e9, sy = dy ? ((NODE_H / 2) * n.s + 3) / Math.abs(dy) : 1e9; const t = Math.min(sx, sy, 1); return { x: n.cx + dx * t, y: n.cy + dy * t }; };
       const p = clip(a, b.cx, b.cy), q = clip(b, a.cx, a.cy); return { x1: p.x, y1: p.y, x2: q.x, y2: q.y };
     }
     // links written in notes: only for the selected or hovered note, so the picture stays calm
@@ -140,10 +197,11 @@
       const xs = list.map((n) => n.x), ys = list.map((n) => n.y);
       const x0 = Math.min(...xs) - 120, x1 = Math.max(...xs) + 120, y0 = Math.min(...ys) - 60, y1 = 50;
       const k = Math.max(0.15, Math.min(1.3, Math.min(w / (x1 - x0), h / (y1 - y0))));
-      const t = { k, x: w / 2 - ((x0 + x1) / 2) * k, y: h / 2 - ((y0 + y1) / 2) * k };
+      // the ground sits near the bottom edge when everything fits, so the trees get the room
+      const t = { k, x: w / 2 - ((x0 + x1) / 2) * k, y: (y1 - y0) * k < h - 20 ? h - 34 - 10 * k : h / 2 - ((y0 + y1) / 2) * k };
       ms === 0 ? ((camera = t), applyCam()) : flyTo(t, ms);
     }
-    function flyToNode(n, k) { const { w, h } = view(); k = k || Math.max(camera.k, 1.1); flyTo({ k, x: w / 2 - n.x * k, y: h / 2 - n.y * k }); }
+    function flyToNode(n, k) { const { w, h } = view(); k = k || Math.max(camera.k, 1.1 / (n.s || 1)); flyTo({ k, x: w / 2 - n.x * k, y: h / 2 - n.y * k }); }
     function zoomAt(px, py, f) { const k = Math.max(0.12, Math.min(3, camera.k * f)); camera = { k, x: px - (px - camera.x) * (k / camera.k), y: py - (py - camera.y) * (k / camera.k) }; applyCam(); }
     const local = (e) => { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const world = (p) => ({ x: (p.x - camera.x) / camera.k, y: (p.y - camera.y) / camera.k });
@@ -260,7 +318,7 @@
       if (e.key === 'Enter') { const shown = nodes.filter((n) => hits.includes(n.id)); if (!shown.length) return; hitAt = (hitAt + 1) % shown.length; select(shown[hitAt].key); flyToNode(shown[hitAt], Math.max(1, camera.k)); hitsEl.textContent = `${hitAt + 1} of ${shown.length}`; }
       e.stopPropagation();
     });
-    treesBar.addEventListener('click', (e) => { const b = e.target.closest('button[data-t]'); if (!b) return; const top = byKey.get(b.dataset.t); const list = nodes.filter((n) => n.root === top); fit(450, list); select(top.key); });
+    treesBar.addEventListener('click', (e) => { const b = e.target.closest('button[data-t]'); if (!b) return; const top = byKey.get(b.dataset.t); const list = nodes.filter((n) => n.root === top); select(null); fit(450, list); });
 
     // ---------------------------------------------------------------- folding, selecting, the card
     function toggle(key, open) {
@@ -279,8 +337,8 @@
     }
     function moveCard() {
       const n = byKey.get(sel); if (!n || card.hidden) return; const { w, h } = view();
-      let x = camera.x + n.cx * camera.k + (n.w / 2) * camera.k + 12, y = camera.y + n.cy * camera.k - 20;
-      if (x + 300 > w) x = camera.x + n.cx * camera.k - (n.w / 2) * camera.k - 312;
+      let x = camera.x + n.cx * camera.k + (n.w / 2) * n.s * camera.k + 12, y = camera.y + n.cy * camera.k - 20;
+      if (x + 300 > w) x = camera.x + n.cx * camera.k - (n.w / 2) * n.s * camera.k - 312;
       card.style.left = Math.max(8, Math.min(w - 308, x)) + 'px'; card.style.top = Math.max(48, Math.min(h - 170, y)) + 'px';
     }
 

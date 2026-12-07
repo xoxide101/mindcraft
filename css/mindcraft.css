@@ -278,3 +278,4 @@ body.side-hidden .mc-side { display: none; }
 @media (max-width: 760px) { .mc-peek { left: 4px !important; right: 4px; width: auto !important; top: 70px !important; height: 70vh !important; } .mc-ribbon .panel { min-height: 0; } }
 
 [hidden] { display: none !important; }
+.mc-grove .br.twig { opacity: .55; }
