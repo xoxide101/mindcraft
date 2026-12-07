@@ -26,7 +26,9 @@
 
   // the tags this card keeps: out of the chip row (the card shows them)
   const TAGS = new Set(['jobBranch', 'jobPart', 'jobCard', 'jobRef', 'jobSug', 'stage', 'jobTitle', 'jobId', 'payFrom', 'payTo', 'payPer', 'jobType', 'workType', 'travelHow', 'hybridDays',
-    'postingUrl', 'dateFound', 'dateApplied', 'appliedHow', 'account', 'nextStep', 'followUp', 'rating', 'closedWhy', 'closedDate', 'startDate', 'postingCopy', 'interview', 'ivDate', 'ivKind', 'ivWho', 'ivHow', 'jobAutoTitle']);
+    'postingUrl', 'dateFound', 'dateApplied', 'appliedHow', 'account', 'nextStep', 'followUp', 'rating', 'closedWhy', 'closedDate', 'startDate', 'postingCopy', 'interview', 'ivDate', 'ivKind', 'ivWho', 'ivHow', 'jobAutoTitle',
+    'gigKind', 'gigStatus', 'gigPlatform', 'gigPay', 'gigRate', 'gigNeeds', 'gigStart', 'gigLog', 'lgDate', 'lgHours', 'lgEarned', 'lgCosts', 'lgMiles', 'lgNote',
+    'namePrefix', 'nameFirst', 'nameMiddle', 'nameLast', 'nameSuffix', 'nickname', 'role', 'dept', 'birthday', 'phone', 'email', 'website', 'adrLabel', 'adrStreet', 'adrExtended', 'adrPobox', 'adrCity', 'adrRegion', 'adrPostcode', 'adrCountry', 'hours', 'industry']);
 
   // ---------------------------------------------------------------- the branch
   const PARTS = [
@@ -34,6 +36,7 @@
     ['opportunities', '🌱', 'Opportunities', 'Jobs you found or saved: not applied yet'],
     ['pursuing', '🎯', 'Pursuing prospects', 'Jobs you applied to and are working on: interviews, follow-ups'],
     ['passed', '⛔', 'Passed', 'Closed without a job: you passed, they passed, no reply, posting pulled'],
+    ['gigs', '💸', 'Gigs and hustles', 'Side work you do on your own terms: app work, freelance, odd jobs, selling. Each one logs what you put in and what it paid'],
     ['cards', '🗂', 'Cards', 'Companies, locations, sources, résumé versions and people the jobs point to'],
   ];
   const CARDS = [['companies', '🏢', 'Companies'], ['sources', '🔎', 'Sources'], ['resumes', '📄', 'Résumé versions'], ['people', '👤', 'People']];
@@ -53,7 +56,7 @@
     PARTS.forEach(([key, icon, title, about], i) => {
       if (part(key)) return;
       const n = s.newNote({ title, tags: [{ name: 'jobPart', value: key }, { name: 'mcIcon', value: icon }], html: `<p>${esc(about)}.</p>` });
-      s.place(n.id, jb.id, i * 10);
+      s.place(n.id, jb.id, key === 'gigs' ? 35 : i * 10);   // gigs came later: it goes before Cards
     });
     const cards = part('cards');
     CARDS.forEach(([key, icon, title], i) => { if (part(key)) return; const n = s.newNote({ title, tags: [{ name: 'jobPart', value: key }, { name: 'mcIcon', value: icon }] }); s.place(n.id, cards.id, i * 10); });
@@ -69,6 +72,14 @@
     const b = S().place(n.id, opp.id, -Date.now() / 1000);   // newest first
     S().saveTree(); M().view('page'); M().openBranch(b.id);
     setTimeout(() => { const p = $('.jc [data-a=paste]'); p && p.focus(); }, 80);
+    return n;
+  }
+
+  function newGig() {
+    if (!ensure()) return;
+    const n = S().newNote({ title: '', tags: [{ name: 'jobCard', value: 'gig' }, { name: 'gigStatus', value: 'active' }, { name: 'gigStart', value: today() }, { name: 'mcIcon', value: '💸' }], html: '' });
+    const b = S().place(n.id, part('gigs').id, -Date.now() / 1000);
+    S().saveTree(); M().view('page'); M().openBranch(b.id, { focusTitle: true });
     return n;
   }
 
@@ -138,6 +149,8 @@
   function draw(n, el) {
     host = el; curId = n.id;
     if (tv(n, 'jobPart')) return drawPart(n, el);
+    if (['person', 'company', 'location', 'source'].includes(tv(n, 'jobRef'))) return drawSheet(n, el);
+    if (tv(n, 'jobCard') === 'gig') return drawGig(n, el);
     if (tv(n, 'jobCard') !== 'opportunity') { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
     const where = partOf(n); const st = tv(n, 'stage') || 'found';
@@ -217,6 +230,8 @@
     const key = tv(n, 'jobPart');
     const kids = S().kidsOf(n.id).map((b) => S().notes.get(b.note)).filter((x) => x && !x.trashed);
     const jobs = kids.filter((x) => tv(x, 'jobCard') === 'opportunity');
+    if (key === 'gigs') return drawGigs(n, el, kids);
+    if (['people', 'companies', 'sources'].includes(key)) return drawSheetList(n, el, key);
     if (!['opportunities', 'pursuing', 'passed', 'history'].includes(key)) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
     const comp = (x) => rels(x, 'company').map((id) => M().titleOf(id)).join(', ');
@@ -227,6 +242,143 @@
       ${jobs.length ? `<table class="jc-tab"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${jobs.map(row).join('')}</tbody></table>` : ''}
     </div>`;
   }
+
+  // ---------------------------------------------------------------- gigs and hustles: ongoing, so a log instead of stages
+  const GKIND = [['app', 'App work (delivery, rides, tasks)'], ['freelance', 'Freelance / clients'], ['odd jobs', 'Odd jobs / handy work'], ['selling', 'Selling / reselling'], ['renting', 'Renting things out'], ['other', 'Other']];
+  const GPAY = [['per job', 'per job'], ['per hour', 'per hour'], ['per sale', 'per sale'], ['per day', 'per day'], ['varies', 'varies']];
+  const GSTAT = [['active', '▶ Active', 'You are doing it now'], ['paused', '⏸ Paused', 'On hold: you may pick it back up'], ['stopped', '⏹ Stopped', 'Done with it (kept for the record and your résumé)']];
+  const logsOf = (n) => S().kidsOf(n.id).map((b) => S().notes.get(b.note)).filter((x) => x && !x.trashed && has(x, 'gigLog')).sort((a, b) => tv(b, 'lgDate').localeCompare(tv(a, 'lgDate')));
+  const money = (v) => (Math.round(v * 100) / 100).toLocaleString(undefined, { style: 'currency', currency: 'USD' });
+  function sums(logs, from) {
+    const t = { hours: 0, earned: 0, costs: 0, miles: 0, days: 0 };
+    for (const l of logs) { if (from && tv(l, 'lgDate') < from) continue; t.hours += +tv(l, 'lgHours') || 0; t.earned += +tv(l, 'lgEarned') || 0; t.costs += +tv(l, 'lgCosts') || 0; t.miles += +tv(l, 'lgMiles') || 0; t.days++; }
+    t.net = t.earned - t.costs; t.perHour = t.hours ? t.net / t.hours : 0; return t;
+  }
+  function weekStart() { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); }
+  const monthStart = () => today().slice(0, 8) + '01', yearStart = () => today().slice(0, 5) + '01-01';
+  function sumsHtml(logs) {
+    const col = (label, t, tip) => `<div class="jc-sum" title="${esc(tip)}"><b>${label}</b><span>${money(t.net)} net</span><i>${money(t.earned)} in · ${money(t.costs)} costs</i><i>${t.hours ? t.hours + ' h · ' + money(t.perHour) + '/h' : t.days + ' day' + (t.days === 1 ? '' : 's')}${t.miles ? ' · ' + t.miles + ' mi' : ''}</i></div>`;
+    return col('This week', sums(logs, weekStart()), 'Since Monday') + col('This month', sums(logs, monthStart()), 'Since the 1st') + col('This year', sums(logs, yearStart()), 'Since January 1st (handy at tax time)') + col('All of it', sums(logs), 'Everything you logged');
+  }
+  function drawGig(n, el) {
+    el.hidden = false;
+    const logs = logsOf(n); const st = tv(n, 'gigStatus') || 'active';
+    el.innerHTML = `<div class="jc">
+      <div class="jc-stage" role="group" aria-label="Is this gig going">${GSTAT.map(([v, l, t]) => `<button class="jc-st${v === st ? ' on' : ''}" data-gst="${v}" title="${esc(t)}">${l}</button>`).join('')}</div>
+      <section class="jc-s"><h4>💸 The gig</h4><div class="jc-grid">
+        <label class="jc-f" title="What kind of side work this is"><span>Kind</span><select data-t="gigKind">${opts(GKIND, tv(n, 'gigKind'), '—')}</select></label>
+        ${field(n, 'gigPlatform', 'Platform / where', 'The app, site or place it runs through: DoorDash, Etsy, Craigslist, word of mouth…')}
+        ${field(n, 'gigRate', 'Usual rate', 'What it usually pays, in your words: “$15 a lawn”, “$25/h”', 'text')}
+        <label class="jc-f" title="How the money comes in"><span>Paid</span><select data-t="gigPay">${opts(GPAY, tv(n, 'gigPay'), '—')}</select></label>
+        ${field(n, 'account', 'Account used', 'The account or email you use for it: the name only. Passwords belong in your password manager, never here.')}
+        ${field(n, 'gigNeeds', 'What it needs', 'Car, tools, phone, insurance, a licence…')}
+        ${field(n, 'gigStart', 'Started', 'When you began: it also goes in your work history', 'date')}
+        ${picker(n, 'contact', 'Clients / people', 'Regular customers or the people who send you work: one card per person', true)}
+      </div></section>
+      <section class="jc-s"><h4 title="What it paid, against what it cost you">📊 Totals</h4>
+        <div class="jc-sums">${sumsHtml(logs)}</div>
+      </section>
+      <section class="jc-s"><h4 title="One line per day or job: what you put in, what came out">🗓 Log</h4>
+        <button class="jc-b" data-a="log" title="Add a line for today">＋ Add a day</button>
+        ${logs.length ? `<table class="jc-iv jc-log"><thead><tr><th title="The day">Date</th><th title="Hours you worked">Hours</th><th title="What you were paid, tips included">Earned $</th><th title="What it cost you: gas, fees, supplies">Costs $</th><th title="Miles driven for it (keep these: they can lower your taxes)">Miles</th><th title="Anything worth remembering">Note</th></tr></thead><tbody>
+          ${logs.map((l) => `<tr data-lg="${l.id}"><td><input type="date" data-lgt="lgDate" value="${esc(tv(l, 'lgDate'))}"></td><td><input type="number" step="0.25" min="0" data-lgt="lgHours" value="${esc(tv(l, 'lgHours'))}"></td><td><input type="number" step="0.01" min="0" data-lgt="lgEarned" value="${esc(tv(l, 'lgEarned'))}"></td><td><input type="number" step="0.01" min="0" data-lgt="lgCosts" value="${esc(tv(l, 'lgCosts'))}"></td><td><input type="number" step="0.1" min="0" data-lgt="lgMiles" value="${esc(tv(l, 'lgMiles'))}"></td><td><input data-lgt="lgNote" value="${esc(tv(l, 'lgNote'))}"></td></tr>`).join('')}
+        </tbody></table>` : '<div class="jc-hint">No days logged yet.</div>'}
+      </section>
+      <div class="jc-hint">Your own notes on this gig go in the page below.</div>
+    </div>`;
+  }
+  function drawGigs(n, el, kids) {
+    el.hidden = false;
+    const gigs = kids.filter((x) => tv(x, 'jobCard') === 'gig');
+    const ms = monthStart(), ys = yearStart();
+    const all = { m: 0, y: 0 };
+    const rows = gigs.map((g) => { const l = logsOf(g); const m = sums(l, ms), y = sums(l, ys); all.m += m.net; all.y += y.net;
+      return `<tr><td><a data-open="${g.id}" title="Open this gig">${esc(g.title || 'Untitled')}</a></td><td>${esc((GSTAT.find(([v]) => v === (tv(g, 'gigStatus') || 'active')) || [, ''])[1])}</td><td>${esc(tv(g, 'gigPlatform'))}</td><td>${money(m.net)}</td><td>${money(y.net)}</td></tr>`; }).join('');
+    el.innerHTML = `<div class="jc jc-list">
+      <div class="jc-row"><button class="mc-btn mc-primary" data-a="newgig" title="Start a card for a side gig: what it is, where, what it pays; then log your days">＋ New gig</button><span class="jc-hint">${gigs.length} gig${gigs.length === 1 ? '' : 's'} · ${money(all.m)} net this month · ${money(all.y)} this year</span></div>
+      ${gigs.length ? `<table class="jc-tab"><thead><tr><th>Gig</th><th>Status</th><th>Where</th><th title="Earned minus costs since the 1st">This month</th><th title="Earned minus costs since January 1st">This year</th></tr></thead><tbody>${rows}</tbody></table>` : ''}
+    </div>`;
+  }
+
+  // ---------------------------------------------------------------- contact sheets: the same fields as ContactsCraft (vCard)
+  // name parts, organisation, role, labelled phones / emails / websites, one address; each card stays in its own section:
+  // people in People, companies in Companies with their locations inside them, sources in Sources
+  const PHONE_L = ['work', 'mobile', 'main', 'HR', 'home', 'fax', 'other'], EMAIL_L = ['work', 'HR', 'recruiter', 'general', 'home', 'other'], WEB_L = ['website', 'careers', 'profile', 'other'];
+  const pairs = (n, k) => tvs(n, k).map((v) => { const i = v.indexOf('|'); return i < 0 ? ['', v] : [v.slice(0, i), v.slice(i + 1)]; });
+  function rows(n, k, title, labels, type, tip) {
+    const list = pairs(n, k);
+    return `<div class="jc-f jc-wide jc-multi" title="${esc(tip)}"><span>${title}</span><div class="jc-mrows">
+      ${list.map(([l, v], i) => `<div class="jc-mrow" data-mk="${k}" data-i="${i}"><select class="ml" title="What kind">${labels.map((x) => `<option${x === l ? ' selected' : ''}>${esc(x)}</option>`).join('')}${l && !labels.includes(l) ? `<option selected>${esc(l)}</option>` : ''}</select><input class="mv" type="${type}" value="${esc(v)}"><button class="jc-mini" data-copy="${esc(v)}" title="Copy it">⧉</button>${type === 'tel' && v ? `<a class="jc-mini" href="tel:${esc(v.replace(/[^\d+]/g, ''))}" title="Call it">📞</a>` : type === 'email' && v ? `<a class="jc-mini" href="mailto:${esc(v)}" title="Write to it">✉</a>` : type === 'url' && v ? `<a class="jc-mini" href="${esc(v)}" target="_blank" rel="noopener" title="Open it in a new tab">↗</a>` : ''}<button class="jc-mini" data-mdel="${k}" data-i="${i}" title="Take this one off">×</button></div>`).join('')}
+      <button class="jc-b jc-add" data-madd="${k}" data-l="${esc(labels[0])}" title="Add another">＋ ${title.toLowerCase().replace(/s$/, '')}</button></div></div>`;
+  }
+  function address(n) {
+    const f = (k, label, tip, w = '') => `<label class="jc-f${w}" title="${esc(tip)}"><span>${label}</span><input data-t="${k}" value="${esc(tv(n, k))}"></label>`;
+    const line = [tv(n, 'adrStreet'), tv(n, 'adrCity'), tv(n, 'adrRegion'), tv(n, 'adrPostcode')].filter(Boolean).join(', ');
+    return `<div class="jc-grid">${f('adrStreet', 'Street', 'Street and number')}${f('adrExtended', 'Suite / unit', 'Suite, floor, building, unit')}${f('adrCity', 'City', 'City or town')}${f('adrRegion', 'State', 'State, province or region')}${f('adrPostcode', 'ZIP', 'ZIP or postal code')}${f('adrCountry', 'Country', 'Country (blank for your own)')}</div>
+      ${line ? `<div class="jc-row"><a class="jc-b" href="https://www.openstreetmap.org/search?query=${encodeURIComponent(line)}" target="_blank" rel="noopener" title="Find this address on a map (OpenStreetMap, new tab)">🗺 Map</a><button class="jc-b" data-copy="${esc(line)}" title="Copy the whole address">⧉ Copy address</button></div>` : ''}`;
+  }
+  const backOf = (id, rel, pred = () => true) => live().filter((x) => (x.relations || []).some((r) => r.name === rel && r.to === id) && pred(x));
+  const listLinks = (xs, icon) => xs.length ? xs.map((x) => `<a class="jc-chip jc-link" data-open="${x.id}" title="Open ${esc(x.title)}">${icon || ''} ${esc(x.title || 'Untitled')}</a>`).join(' ') : '<span class="jc-hint">none yet</span>';
+  function drawSheet(n, el) {
+    el.hidden = false;
+    const kind = tv(n, 'jobRef');
+    const jobs = (rel) => backOf(n.id, rel, (x) => ['opportunity', 'gig'].includes(tv(x, 'jobCard')));
+    let body = '';
+    if (kind === 'person') {
+      body = `<section class="jc-s"><h4>👤 Name and role</h4><div class="jc-grid">
+          ${field(n, 'namePrefix', 'Prefix', 'Mr., Ms., Dr.…')}${field(n, 'nameFirst', 'First', 'First (given) name')}${field(n, 'nameMiddle', 'Middle', 'Middle name or initial')}${field(n, 'nameLast', 'Last', 'Last (family) name')}${field(n, 'nameSuffix', 'Suffix', 'Jr., III…')}${field(n, 'nickname', 'Goes by', 'What they like to be called')}
+          ${field(n, 'role', 'Job title', 'Their title or role: recruiter, hiring manager, front desk…')}${field(n, 'dept', 'Department', 'Their team or department')}
+          ${picker(n, 'company', 'Company', 'Where they work: links to the company card')}${picker(n, 'location', 'Location', 'Which office or site they are at', true)}
+        </div></section>
+        <section class="jc-s"><h4>📞 Reach them</h4>${rows(n, 'phone', 'Phones', PHONE_L, 'tel', 'Phone numbers, each with what kind')}${rows(n, 'email', 'Emails', EMAIL_L, 'email', 'Email addresses, each with what kind')}${rows(n, 'website', 'Websites', WEB_L, 'url', 'Profile pages, LinkedIn…')}</section>
+        <section class="jc-s"><h4>🔗 Where they come up</h4><div class="jc-also">Jobs: ${listLinks(jobs('contact'), '💼')}</div></section>`;
+    } else if (kind === 'company') {
+      const locs = S().kidsOf(n.id).map((b) => S().notes.get(b.note)).filter((x) => x && tv(x, 'jobRef') === 'location');
+      body = `<section class="jc-s"><h4>🏢 The company</h4><div class="jc-grid">${field(n, 'industry', 'Industry', 'What they do: retail, health care, logistics…')}</div>
+          ${rows(n, 'phone', 'Phones', PHONE_L, 'tel', 'Main and HR numbers')}${rows(n, 'email', 'Emails', EMAIL_L, 'email', 'HR, careers, general')}${rows(n, 'website', 'Websites', WEB_L, 'url', 'Their site and careers page')}</section>
+        <section class="jc-s"><h4>📍 Locations <button class="jc-b" data-a="newloc" title="Add a place this company has: an office, store, warehouse">＋ Location</button></h4><div class="jc-also">${listLinks(locs, '📍')}</div></section>
+        <section class="jc-s"><h4>🔗 With this company</h4><div class="jc-also">People: ${listLinks(backOf(n.id, 'company', (x) => tv(x, 'jobRef') === 'person'), '👤')} <button class="jc-b" data-a="newperson" title="Add a person who works here (filed in People)">＋ Person</button></div><div class="jc-also">Jobs: ${listLinks(jobs('company'), '💼')}</div></section>`;
+    } else if (kind === 'location') {
+      const co = parentOf(n); const coN = co && S().notes.get(co);
+      body = `<section class="jc-s"><h4>📍 Address${coN && tv(coN, 'jobRef') === 'company' ? ` <span class="jc-hint">· a place of <a data-open="${co}">${esc(coN.title)}</a></span>` : ''}</h4>${address(n)}</section>
+        <section class="jc-s"><h4>📞 Reach this place</h4>${rows(n, 'phone', 'Phones', PHONE_L, 'tel', 'Front desk, HR, fax…')}${rows(n, 'email', 'Emails', EMAIL_L, 'email', 'Emails for this place')}
+          <div class="jc-grid">${field(n, 'hours', 'Hours', 'Office hours, or when a person answers: “Mon–Fri 8–5, call before 10”')}</div></section>
+        <section class="jc-s"><h4>🔗 Here</h4><div class="jc-also">People: ${listLinks(backOf(n.id, 'location', (x) => tv(x, 'jobRef') === 'person'), '👤')} <button class="jc-b" data-a="newperson" title="Add a person at this place (filed in People)">＋ Person</button></div><div class="jc-also">Jobs: ${listLinks(jobs('location'), '💼')}</div></section>`;
+    } else if (kind === 'source') {
+      body = `<section class="jc-s"><h4>🔎 The source</h4><div class="jc-grid">${field(n, 'account', 'Account used', 'The account or email you use there: the name only. Passwords belong in your password manager, never here.')}</div>
+          ${rows(n, 'website', 'Websites', WEB_L, 'url', 'The site, your saved searches, alerts')}${rows(n, 'phone', 'Phones', PHONE_L, 'tel', 'For an agency: their numbers')}${rows(n, 'email', 'Emails', EMAIL_L, 'email', 'For an agency: their emails')}</section>
+        <section class="jc-s"><h4>🔗 Jobs found here</h4><div class="jc-also">${listLinks(jobs('source'), '💼')}</div></section>`;
+    }
+    el.innerHTML = `<div class="jc jc-sheet">${body}<div class="jc-row"><button class="jc-b" data-a="vcard" title="Save this card as a .vcf file: ContactsCraft, Outlook, Google and phones read it">📇 Save as vCard</button><span class="jc-hint">Your own notes go in the page below.</span></div></div>`;
+  }
+  function drawSheetList(n, el, key) {
+    el.hidden = false;
+    const want = { people: 'person', companies: 'company', sources: 'source' }[key];
+    const all = live().filter((x) => tv(x, 'jobRef') === want || (key === 'companies' && tv(x, 'jobRef') === 'location')).sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+    const first = (x, k) => (pairs(x, k)[0] || ['', ''])[1];
+    const org = (x) => rels(x, 'company').map((id) => M().titleOf(id)).join(', ') || (tv(x, 'jobRef') === 'location' ? M().titleOf(parentOf(x)) : '');
+    const icon = { person: '👤', company: '🏢', location: '📍', source: '🔎' };
+    el.innerHTML = `<div class="jc jc-list"><div class="jc-row"><button class="mc-btn mc-primary" data-a="newref" data-kind="${want}" title="Add a ${want} card here">＋ New ${want}</button><span class="jc-hint">${all.length} card${all.length === 1 ? '' : 's'} · the contact sheet</span><span class="mc-grow"></span>${all.length ? '<button class="jc-b" data-a="vcards" title="Save every card here as one .vcf file">📇 Save all as vCard</button>' : ''}</div>
+      ${all.length ? `<table class="jc-tab"><thead><tr><th>Name</th><th>${key === 'people' ? 'Company · title' : key === 'companies' ? 'Part of' : 'Account'}</th><th>Phone</th><th>Email</th><th>${key === 'sources' ? 'Website' : 'City'}</th></tr></thead><tbody>
+        ${all.map((x) => `<tr><td><a data-open="${x.id}" title="Open this card">${icon[tv(x, 'jobRef')]} ${esc(x.title || 'Untitled')}</a></td><td>${esc(key === 'people' ? [org(x), tv(x, 'role')].filter(Boolean).join(' · ') : key === 'companies' ? (tv(x, 'jobRef') === 'location' ? org(x) : '') : tv(x, 'account'))}</td><td>${first(x, 'phone') ? `<a href="tel:${esc(first(x, 'phone').replace(/[^\d+]/g, ''))}" title="Call">${esc(first(x, 'phone'))}</a>` : ''}</td><td>${first(x, 'email') ? `<a href="mailto:${esc(first(x, 'email'))}" title="Write">${esc(first(x, 'email'))}</a>` : ''}</td><td>${esc(key === 'sources' ? first(x, 'website') : tv(x, 'adrCity'))}</td></tr>`).join('')}
+      </tbody></table>` : ''}</div>`;
+  }
+  // vCard 3.0, the form ContactsCraft, Outlook, Google and phones all read
+  function vcard(x) {
+    const e = (v) => String(v || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1');
+    const kind = tv(x, 'jobRef'); const L = ['BEGIN:VCARD', 'VERSION:3.0'];
+    if (kind === 'person') { L.push(`N:${e(tv(x, 'nameLast'))};${e(tv(x, 'nameFirst'))};${e(tv(x, 'nameMiddle'))};${e(tv(x, 'namePrefix'))};${e(tv(x, 'nameSuffix'))}`, `FN:${e(x.title)}`); const c = rels(x, 'company')[0]; if (c || tv(x, 'dept')) L.push(`ORG:${e(c ? M().titleOf(c) : '')}${tv(x, 'dept') ? ';' + e(tv(x, 'dept')) : ''}`); if (tv(x, 'role')) L.push(`TITLE:${e(tv(x, 'role'))}`); if (tv(x, 'nickname')) L.push(`NICKNAME:${e(tv(x, 'nickname'))}`); }
+    else { const org = kind === 'location' ? [M().titleOf(parentOf(x)), x.title] : [x.title]; L.push(`N:${e(org[0])};;;;`, `FN:${e(org.join(' — '))}`, `ORG:${org.map(e).join(';')}`, 'X-ABShowAs:COMPANY'); }
+    for (const [l, v] of pairs(x, 'phone')) if (v) L.push(`TEL;TYPE=${e(l.toUpperCase() || 'VOICE')}:${e(v)}`);
+    for (const [l, v] of pairs(x, 'email')) if (v) L.push(`EMAIL;TYPE=INTERNET,${e(l.toUpperCase() || 'WORK')}:${e(v)}`);
+    for (const [, v] of pairs(x, 'website')) if (v) L.push(`URL:${e(v)}`);
+    if (tv(x, 'adrStreet') || tv(x, 'adrCity')) L.push(`ADR;TYPE=WORK:${e(tv(x, 'adrPobox'))};${e(tv(x, 'adrExtended'))};${e(tv(x, 'adrStreet'))};${e(tv(x, 'adrCity'))};${e(tv(x, 'adrRegion'))};${e(tv(x, 'adrPostcode'))};${e(tv(x, 'adrCountry'))}`);
+    if (tv(x, 'hours')) L.push(`NOTE:${e('Hours: ' + tv(x, 'hours'))}`);
+    L.push('END:VCARD'); return L.join('\r\n');
+  }
+  function saveVcf(list, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([list.map(vcard).join('\r\n') + '\r\n'], { type: 'text/vcard' })); a.download = name.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.vcf'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+  function readRows(k) { const n = cur(); const vals = [...host.querySelectorAll(`.jc-mrow[data-mk="${k}"]`)].map((r) => `${r.querySelector('.ml').value}|${r.querySelector('.mv').value.trim()}`); setTags(n, k, vals); clearTimeout(readRows.t); readRows.t = setTimeout(() => save(n), 400); }
+  function personTitle(n) { if (tv(n, 'jobRef') !== 'person') return; const t = [tv(n, 'namePrefix'), tv(n, 'nameFirst'), tv(n, 'nameMiddle'), tv(n, 'nameLast'), tv(n, 'nameSuffix')].filter(Boolean).join(' '); if (t && n.title !== t) { n.title = t; const ti = $('#title'); if (ti) ti.value = t; clearTimeout(personTitle.t); personTitle.t = setTimeout(() => M().drawTree(), 300); } }
 
   // ---------------------------------------------------------------- what the card does
   const cur = () => S().notes.get(curId);
@@ -242,23 +394,31 @@
   function onInput(e) {
     const n = cur(); if (!n) return;
     const t = e.target;
-    if (t.dataset.t) { setTag(n, t.dataset.t, t.value.trim()); confirm(n, t.dataset.t); if (t.dataset.t.startsWith('pay')) confirm(n, 'payFrom'); t.closest('.jc-f')?.classList.remove('sug'); if (t.dataset.t === 'jobTitle') autoTitle(n); clearTimeout(onInput.t); onInput.t = setTimeout(() => save(n), 400); if (t.dataset.t === 'postingUrl' && e.type === 'change') redraw(); return; }
+    if (t.closest('.jc-mrow')) return readRows(t.closest('.jc-mrow').dataset.mk);
+    if (t.dataset.t) { setTag(n, t.dataset.t, t.value.trim()); if (t.dataset.t.startsWith('name')) personTitle(n); confirm(n, t.dataset.t); if (t.dataset.t.startsWith('pay')) confirm(n, 'payFrom'); t.closest('.jc-f')?.classList.remove('sug'); if (t.dataset.t === 'jobTitle') autoTitle(n); clearTimeout(onInput.t); onInput.t = setTimeout(() => save(n), 400); if (t.dataset.t === 'postingUrl' && e.type === 'change') redraw(); return; }
     if (t.dataset.multi) { const vals = [...host.querySelectorAll(`[data-multi="${t.dataset.multi}"]:checked`)].map((x) => x.value); setTags(n, t.dataset.multi, vals); confirm(n, t.dataset.multi); save(n); redraw(); return; }
+    if (t.dataset.lgt) { const l = S().notes.get(t.closest('tr').dataset.lg); setTag(l, t.dataset.lgt, t.value.trim()); if (t.dataset.lgt === 'lgDate') l.title = `Day · ${tv(l, 'lgDate')}`; clearTimeout(onInput.l); onInput.l = setTimeout(() => { save(l); }, 300); redrawSums(); return; }
     if (t.dataset.ivt) { const iv = S().notes.get(t.closest('tr').dataset.iv); setTag(iv, t.dataset.ivt, t.value.trim()); if (t.dataset.ivt === 'ivDate' || t.dataset.ivt === 'ivKind') iv.title = `Interview · ${tv(iv, 'ivDate')}${tv(iv, 'ivKind') ? ' · ' + tv(iv, 'ivKind') : ''}`; clearTimeout(onInput.i); onInput.i = setTimeout(() => save(iv), 400); return; }
     if (t.dataset.rel) showMatches(t);
   }
   // it moved in the tree: open it where it is now, so the crumbs and the outline follow
   function moved(n) { const b = S().placesOf(n.id).find((x) => PARTS.some(([k]) => (part(k) || {}).id === x.parent)); M().flushEdit(); if (b) M().openBranch(b.id); else redraw(); }
+  // totals follow the log without losing your place in it
+  function redrawSums() { const n = cur(); const box = host && host.querySelector('.jc-sums'); if (n && box) box.innerHTML = sumsHtml(logsOf(n)); }
   function redraw() { const n = cur(); if (n && host) { const y = host.closest('.mc-view')?.scrollTop; draw(n, host); if (y != null) host.closest('.mc-view').scrollTop = y; } }
 
   function onClick(e) {
     const n = cur(); if (!n) return;
-    const a = e.target.closest('[data-a],[data-stage],[data-open],[data-unrel],[data-rate],[data-pick]');
+    const a = e.target.closest('[data-a],[data-stage],[data-gst],[data-open],[data-unrel],[data-rate],[data-pick],[data-copy],[data-madd],[data-mdel]');
     if (!a) { if (!e.target.closest('.jc-dd, [data-rel]')) hideMatches(); return; }
     if (a.dataset.open) { e.preventDefault(); M().open(a.dataset.open); return; }
     if (a.dataset.pick) { e.preventDefault(); return pick(a); }
     if (a.dataset.unrel) { setRels(n, a.dataset.unrel, rels(n, a.dataset.unrel).filter((id) => id !== a.dataset.id)); save(n); autoTitle(n); save(n); return redraw(); }
     if (a.dataset.rate) { const r = +a.dataset.rate; setTag(n, 'rating', +tv(n, 'rating') === r ? '' : r); save(n); return redraw(); }
+    if (a.dataset.copy != null) { navigator.clipboard?.writeText(a.dataset.copy); M().toast('Copied: ' + a.dataset.copy); return; }
+    if (a.dataset.madd) { n.tags.push({ name: a.dataset.madd, value: a.dataset.l + '|' }); save(n); redraw(); const r = host.querySelectorAll(`.jc-mrow[data-mk="${a.dataset.madd}"] .mv`); r[r.length - 1]?.focus(); return; }
+    if (a.dataset.mdel) { const v = tvs(n, a.dataset.mdel); v.splice(+a.dataset.i, 1); setTags(n, a.dataset.mdel, v); save(n); return redraw(); }
+    if (a.dataset.gst) { setTag(n, 'gigStatus', a.dataset.gst); save(n); M().drawTree(); return redraw(); }
     if (a.dataset.stage) {
       const s = a.dataset.stage; setTag(n, 'stage', s);
       if (['applied', 'interviewing', 'offer'].includes(s)) { if (!tv(n, 'dateApplied')) setTag(n, 'dateApplied', today()); moveTo(n, 'pursuing'); } else moveTo(n, 'opportunities');
@@ -266,6 +426,14 @@
     }
     const act = a.dataset.a;
     if (act === 'new') return newOpportunity();
+    if (act === 'newgig') return newGig();
+    if (act === 'vcard') return saveVcf([n], n.title || 'contact');
+    if (act === 'vcards') { const want = { people: 'person', companies: 'company', sources: 'source' }[tv(n, 'jobPart')]; return saveVcf(live().filter((x) => tv(x, 'jobRef') === want || (want === 'company' && tv(x, 'jobRef') === 'location')), n.title || 'contacts'); }
+    if (act === 'newref' || act === 'newloc' || act === 'newperson') {
+      const kind = act === 'newloc' ? 'location' : act === 'newperson' ? 'person' : a.dataset.kind; const rel = kind === 'person' ? 'contact' : kind;
+      return M().ask(`Name of the new ${kind}`, '', (t) => { t = (t || '').trim(); if (!t) return; const id = act === 'newloc' ? (() => { const x = S().newNote({ title: t, tags: [{ name: 'jobRef', value: 'location' }, { name: 'mcIcon', value: '📍' }] }); S().place(x.id, n.id, 99999); S().saveTree(); return x.id; })() : makeRef(rel, t, n); M().drawTree(); M().open(id); });
+    }
+    if (act === 'log') { const l = S().newNote({ title: `Day · ${today()}`, tags: [{ name: 'gigLog', value: '' }, { name: 'lgDate', value: today() }, { name: 'mcIcon', value: '🗓' }] }); S().place(l.id, n.id, -Date.now() / 1000); S().saveTree(); M().drawTree(); redraw(); const x = host.querySelector(`tr[data-lg="${l.id}"] [data-lgt=lgHours]`); x && x.focus(); return; }
     if (act === 'paste') return pasteDialog(n);
     if (act === 'iv') { const iv = S().newNote({ title: `Interview · ${today()}`, tags: [{ name: 'interview', value: '' }, { name: 'ivDate', value: today() }, { name: 'mcIcon', value: '🗣' }] }); S().place(iv.id, n.id, 1000 + Date.now() / 1e9); S().saveTree(); if (tv(n, 'stage') !== 'offer') { setTag(n, 'stage', 'interviewing'); if (!tv(n, 'dateApplied')) setTag(n, 'dateApplied', today()); moveTo(n, 'pursuing'); save(n); } M().drawTree(); return redraw(); }
     if (act === 'close') return closeDialog(n);
@@ -310,8 +478,10 @@
     let parent = part(folder);
     if (rel === 'location') { const c = rels(n, 'company')[0]; if (c) parent = S().notes.get(c); else M().toast('Tip: pick the company first, and its locations go under it.', 4000); }
     const tags = [{ name: 'jobRef', value: what }, { name: 'mcIcon', value: icon }];
-    const body = { company: '<p>About this company: what they do, size, what you heard.</p>', location: '<h3>Address</h3><p></p><h3>Phones</h3><p>Main: </p><h3>Emails</h3><p>HR: </p><h3>Hours</h3><p></p><h3>Notes</h3><p></p>', source: '<p>Account used (name only): </p><p>Saved searches / alerts: </p>', resume: '<p>Paste or write this version. Once sent, leave it as it is: make a new version for changes.</p>', cover: '<p></p>', contact: '<p>Role: </p><p>Phone: </p><p>Email: </p>' }[rel] || '';
-    const x = S().newNote({ title: text, tags, html: body }); S().place(x.id, parent.id, 99999); S().saveTree(); M().drawTree();
+    const body = { resume: '<p>Paste or write this version. Once sent, leave it as it is: make a new version for changes.</p>' }[rel] || '';
+    if (rel === 'contact') { const parts = text.trim().split(/\s+/); if (parts.length > 1) { tags.push({ name: 'nameFirst', value: parts[0] }, { name: 'nameLast', value: parts.slice(1).join(' ') }); } else tags.push({ name: 'nameFirst', value: text.trim() }); }
+    const x = S().newNote({ title: text, tags, html: body });
+    if (rel === 'contact' && n) { const c = rels(n, 'company'), l = rels(n, 'location'); x.relations = []; if (tv(n, 'jobRef') === 'company') c.unshift(n.id); if (tv(n, 'jobRef') === 'location') { l.unshift(n.id); const pc = parentOf(n); if (pc && tv(S().notes.get(pc) || {}, 'jobRef') === 'company') c.unshift(pc); } if (c[0]) x.relations.push({ name: 'company', to: c[0] }); if (l[0]) x.relations.push({ name: 'location', to: l[0] }); save(x); } S().place(x.id, parent.id, 99999); S().saveTree(); M().drawTree();
     return x.id;
   }
 
@@ -367,5 +537,5 @@
     document.addEventListener('mousedown', (e) => { if (dd && !e.target.closest('.jc-dd') && !e.target.closest('[data-rel]')) hideMatches(); });
   }
 
-  window.MCJob = { ensure, open, newOpportunity, draw, mount, readPosting, isJobTag: (k) => TAGS.has(k), shows: (n) => !!(n && (tv(n, 'jobCard') === 'opportunity' || ['opportunities', 'pursuing', 'passed', 'history'].includes(tv(n, 'jobPart')))) };
+  window.MCJob = { ensure, open, newOpportunity, newGig, draw, mount, readPosting, isJobTag: (k) => TAGS.has(k), shows: (n) => !!(n && (['opportunity', 'gig'].includes(tv(n, 'jobCard')) || ['person', 'company', 'location', 'source'].includes(tv(n, 'jobRef')) || ['opportunities', 'pursuing', 'passed', 'history', 'gigs', 'people', 'companies', 'sources'].includes(tv(n, 'jobPart')))) };
 })();
