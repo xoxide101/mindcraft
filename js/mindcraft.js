@@ -25,7 +25,7 @@
   const standsAtTop = (n) => isTree(n) || isBush(n);
   function treeOfBranch(b) { const p = S.pathOf(b); return p[0] || null; }
   function treesOfNote(id) { const out = new Map(); for (const b of S.placesOf(id)) { const t = treeOfBranch(b); if (t) out.set(t.id, t); } return [...out.values()]; }
-  const ICON = { person: '🌳', ai: '🌲', group: '🌴', class: '🎓' };
+  const ICON = { person: '🌳', ai: '🌲', colony: '🌴', group: '🌴', class: '🌴' };   // a tree = one individual; a colony grows from roots shared with them
   function iconOf(n, b) {
     if (isTree(n)) return ICON[tag(n, 'tree').value] || '🌳';
     if (isBush(n)) return '🪴';
@@ -101,13 +101,30 @@
     const shared = S.newNote({ title: 'MindCraft — where our trees touch', tags: [{ name: 'shared' }], html: '<p>A meeting isn’t a place people go; it is where thought connects. This note lives in both trees.</p>' });
     S.place(shared.id, c.id, 5); if (me) S.place(shared.id, me.id, 5);
   }
+  // A tree is one individual (a person, an AI). Everything else is branches. A group, class or team is a COLONIAL
+  // tree: it doesn't stand on its own roots but grows up from roots shared with the individual trees it comes from
+  // (like an aspen grove: many trunks, one root system). Its roots are relations named 'root' to those trees.
   function addTree(kind) {
-    ask(kind === 'ai' ? 'Name of the AI’s tree' : kind === 'group' ? 'Name of the group' : 'Whose tree is it?', '', (name) => {
+    if (kind === 'colony') return addColony();
+    ask(kind === 'ai' ? 'Name of the AI (one individual)' : 'Whose tree is it? (one person)', '', (name) => {
       if (!name) return;
       const n = S.newNote({ title: name, tags: [{ name: 'tree', value: kind }], html: `<p>${esc(name)}’s tree.</p>` });
       const b = S.place(n.id, 'root'); openBranch(b.id); toast(`${name}’s tree is planted in the forest.`);
     });
   }
+  const individuals = () => S.kidsOf('root').map((b) => note(b.note)).filter((n) => isTree(n) && ['person', 'ai'].includes(tag(n, 'tree').value));
+  function addColony() {
+    const list = individuals();
+    dialog('A colonial tree: shared roots', `<p>A colony grows from the roots of the trees it shares. Name it and tick whose roots it grows from.</p><input type="text" id="colName" placeholder="Name (a team, a class, a family…)">` +
+      list.map((n) => `<label class="row" style="cursor:pointer"><input type="checkbox" value="${n.id}"> ${ICON[tag(n, 'tree').value]} ${esc(n.title)}</label>`).join(''),
+      [['Cancel'], ['Plant it', () => {
+        const name = $('#colName').value.trim(); const ids = [...document.querySelectorAll('#dialog input[type=checkbox]:checked')].map((c) => c.value);
+        if (!name || ids.length < 1) { toast('Give it a name and at least one tree to grow from.'); return false; }
+        const n = S.newNote({ title: name, tags: [{ name: 'tree', value: 'colony' }], relations: ids.map((to) => ({ name: 'root', to })), html: `<p>${esc(name)}: a colony, growing from the roots of ${ids.map((i) => esc(titleOf(i))).join(', ')}.</p>` });
+        const b = S.place(n.id, 'root'); openBranch(b.id); toast(`${name} grows from ${ids.length} shared root${ids.length > 1 ? 's' : ''}.`);
+      }, 'mc-primary']], (body) => $('#colName', body).focus());
+  }
+  const PLANT = () => [['🌳 A tree for a person', () => addTree('person')], ['🌲 A tree for an AI', () => addTree('ai')], null, ['🌴 A colony (shared roots)…', () => addTree('colony'), 'A group, class or team: not a tree of its own but one growing from roots shared with the individual trees']];
 
   // ------------------------------------------------------------------ the outline (left)
   function drawTree() {
@@ -126,12 +143,12 @@
       }
     };
     make('root', host, 0);
-    const add = document.createElement('div'); add.innerHTML = `<button class="mc-link-btn" id="plantBtn" title="Plant another tree in the forest: for an AI, a group, a class or another person">＋ Plant a tree</button>`; host.append(add);
+    const add = document.createElement('div'); add.innerHTML = `<button class="mc-link-btn" id="plantBtn" title="Plant a tree for one person or one AI, or a colony that grows from roots they share">＋ Plant a tree</button>`; host.append(add);
     $('#trashCount').textContent = [...S.notes.values()].filter((n) => n.trashed).length || '';
   }
 
   $('#tree').addEventListener('click', (e) => {
-    if (e.target.id === 'plantBtn') { menuAt(e.target, [['🌲 A tree for an AI', () => addTree('ai')], ['🌴 A tree for a group', () => addTree('group')], ['🎓 A tree for a class', () => addTree('class')], ['🌳 A tree for a person', () => addTree('person')]]); return; }
+    if (e.target.id === 'plantBtn') { menuAt(e.target, PLANT()); return; }
     const row = e.target.closest('.mc-row'); if (!row) return;
     if (e.target.classList.contains('tw')) { toggle(row.dataset.b); return; }
     openBranch(row.dataset.b); if (innerWidth < 760) document.body.classList.remove('side-open');
@@ -326,8 +343,14 @@
       const bush = root && isBush(note(n.id)); const fill = bush ? '#f3eedd' : root ? '#e8f3e3' : n.kids.length ? '#ffffff' : '#eef7e8';
       return `<g class="n${n.id === cur.note ? ' me' : ''}" data-n="${n.id}"><title>${esc(t)}${shared ? ' — in more than one tree (where they touch)' : ''}${more ? ' — more inside' : ''}</title><rect x="${x - w / 2}" y="${y - 14}" width="${w}" height="28" rx="${root ? 6 : 14}" style="fill:${fill};${shared ? 'stroke:#3b6fd8;stroke-width:2' : ''}"/><text x="${x}" y="${y + 4.5}" text-anchor="middle">${root ? (bush ? '🪴' : ICON[(tag(note(n.id), 'tree') || {}).value] || '') + ' ' : ''}${esc(label)}${more ? ' …' : ''}</text></g>`;
     });
+    // colonies: their shared roots run underground to each tree they grow from
+    const rootsUnder = [];
+    for (const r of roots) { const n = note(r.id); if (!(isTree(n) && tag(n, 'tree').value !== 'person' && tag(n, 'tree').value !== 'ai')) continue;
+      const a = pos.get(r.id) && pos.get(r.id)[0]; if (!a) continue;
+      for (const rel of (n.relations || []).filter((x) => x.name === 'root')) { const b = pos.get(rel.to) && pos.get(rel.to)[0]; if (!b) continue;
+        rootsUnder.push(`<path d="M${a.x},${ground + 4} C${a.x},${ground + 34} ${b.x},${ground + 34} ${b.x},${ground + 4}" style="fill:none;stroke:#7a5a3a;stroke-width:3;stroke-dasharray:2 5;stroke-linecap:round;opacity:.8"><title>Shared roots: ${esc(n.title)} grows from ${esc(titleOf(rel.to))}</title></path>`); } }
     svg.setAttribute('viewBox', `0 0 ${Math.max(W, offset)} ${H}`);
-    svg.innerHTML = `<rect x="0" y="${ground}" width="${Math.max(W, offset)}" height="40" style="fill:#efe9df"/>` + parts.join('') + touches.join('') + nodes.join('');
+    svg.innerHTML = `<rect x="0" y="${ground}" width="${Math.max(W, offset)}" height="40" style="fill:#efe9df"/>` + rootsUnder.join('') + parts.join('') + touches.join('') + nodes.join('');
   }
   $('#map').addEventListener('click', (e) => { const g = e.target.closest('g[data-n]'); if (g) { const id = g.dataset.n; const keep = view; openNote(id); if (keep !== view) { view = keep; drawPage(); } } });
   addEventListener('resize', () => { if (view === 'tree' || view === 'forest') drawGrown(view); });
@@ -481,7 +504,7 @@
     ['💾 Back up everything (.json)', () => download(new Blob([JSON.stringify(MCTrilium.backup())], { type: 'application/json' }), `mindcraft-backup-${new Date().toISOString().slice(0, 10)}.json`)],
     ['📂 Bring back a backup (.json)…', () => pickImport()],
     null,
-    ['🌲 Plant a tree…', () => menuAt(e.currentTarget, [['🌲 For an AI', () => addTree('ai')], ['🌴 For a group', () => addTree('group')], ['🎓 For a class', () => addTree('class')], ['🌳 For a person', () => addTree('person')]])],
+    ['🌳 Plant a tree…', () => menuAt(e.currentTarget, PLANT())],
     ['🗑 Trash', showTrash],
   ]));
   const pickImport = () => $('#importFile').click();
