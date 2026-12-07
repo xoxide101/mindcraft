@@ -21,18 +21,18 @@
     return { title, heads, links, text, words: text ? text.split(' ').length : 0 };
   }
   // resolve a link against the page it is on; returns the site path ('dir/page.html') or null when it leaves the site
-  function resolve(href, from, root) {
-    try { const u = new URL(href, root + from); if (!u.href.startsWith(root)) return { out: u.href }; let p = decodeURIComponent(u.pathname.slice(new URL(root).pathname.length)); if (p === '' || p.endsWith('/')) p += 'index.html'; return { path: p }; } catch (e) { return null; }
+  function resolve(href, from, root, dirIndex) {
+    try { const u = new URL(href, root + from); if (!u.href.startsWith(root)) return { out: u.href }; let p = decodeURIComponent(u.pathname.slice(new URL(root).pathname.length)); if (dirIndex && (p === '' || p.endsWith('/'))) p += 'index.html'; return { path: p }; } catch (e) { return null; }
   }
   async function crawl(start, get, all, say) {
     const pages = new Map(), parent = new Map(), queue = [start], broken = [], outside = new Set(); parent.set(start, null);
     while (queue.length && pages.size < 400) {
       const p = queue.shift(); if (pages.has(p)) continue;
       const html = await get(p); if (html == null) { pages.set(p, null); continue; }
-      const info = parse(html, p); info.to = []; pages.set(p, info); say(`Reading pages… ${pages.size}`);
+      const info = parse(html, p || 'index'); info.to = []; pages.set(p, info); say(`Reading pages… ${pages.size}`);
       for (const h of info.links) {
-        const r = resolve(h, p, get.root); if (!r) continue; if (r.out) { outside.add(r.out.split('#')[0]); continue; }
-        if (!PAGE.test(r.path) && !/\/index\.html$/.test(r.path)) continue;
+        const r = resolve(h, p, get.root, get.dirIndex); if (!r) continue; if (r.out) { outside.add(r.out.split('#')[0]); continue; }
+        if (!PAGE.test(r.path) && !(r.path === '' || r.path.endsWith('/'))) continue;
         info.to.push(r.path);
         if (!parent.has(r.path)) { parent.set(r.path, p); queue.push(r.path); }
       }
@@ -54,12 +54,12 @@
       if (!info) continue;
       const toc = info.heads.length ? `<h3>Headings</h3><ul>${info.heads.map(([l, t]) => `<li style="margin-left:${(l - 1) * 16}px">${esc(t)}</li>`).join('')}</ul>` : '';
       const n = S().newNote({ title: info.title, tags: [{ name: 'source', value: 'website' }, { name: 'page', value: p }],
-        html: `<p><b>File:</b> ${esc(p)} · ${info.words.toLocaleString()} words · ${info.to.length} links to pages here</p>${toc}<h3>Plan</h3><ul class="todo-list"><li><label class="todo-list__label"><input type="checkbox"> </label></li></ul><h3>Text</h3><p>${esc(info.text.slice(0, 1500))}${info.text.length > 1500 ? '…' : ''}</p>` });
+        html: `<p><b>File:</b> ${esc(p || '(start page)')} · ${info.words.toLocaleString()} words · ${info.to.length} links to pages here</p>${toc}<h3>Plan</h3><ul class="todo-list"><li><label class="todo-list__label"><input type="checkbox"> </label></li></ul><h3>Text</h3><p>${esc(info.text.slice(0, 1500))}${info.text.length > 1500 ? '…' : ''}</p>` });
       id.set(p, n.id);
-      const par = res.parent.get(p); const pid = par === '__orphans' ? orphanId : par ? id.get(par) : bush.id;
+      const par = res.parent.get(p); const pid = par === '__orphans' ? orphanId : par != null ? id.get(par) : bush.id;
       S().place(n.id, pid || bush.id);
     }
-    for (const [p, info] of res.pages) if (info) { const seen = new Set([res.parent.get(p) && id.get(res.parent.get(p))]); for (const t of info.to) { const a = id.get(p), b = id.get(t); if (!a || !b || a === b || seen.has(b)) continue; seen.add(b); if (S().placesOf(b).some((x) => x.parent === a)) continue; M().connect(a, b, false, 'links to'); links++; if (seen.size > 40) break; } }
+    for (const [p, info] of res.pages) if (info) { const seen = new Set([res.parent.get(p) != null ? id.get(res.parent.get(p)) : null]); for (const t of info.to) { const a = id.get(p), b = id.get(t); if (!a || !b || a === b || seen.has(b)) continue; seen.add(b); if (S().placesOf(b).some((x) => x.parent === a)) continue; M().connect(a, b, false, 'links to'); links++; if (seen.size > 40) break; } }
     if (res.broken.length) holder(`Broken links (${res.broken.length})`, '⚠', `<ul>${res.broken.slice(0, 300).map(([a, b]) => `<li><b>${esc(a)}</b> → ${esc(b)} (not there)</li>`).join('')}</ul>`);
     if (res.outside.length) holder(`Links to other sites (${res.outside.length})`, '🔗', `<ul>${res.outside.map((u) => `<li><a href="${esc(u)}">${esc(u)}</a></li>`).join('')}</ul>`);
     S().saveTree();
@@ -88,7 +88,7 @@
       const start = map.has('index.html') ? 'index.html' : map.has('index.htm') ? 'index.htm' : [...map.keys()].find((p) => /(^|\/)index\.html?$/i.test(p));
       if (!start) return say('There is no index.html in that folder.');
       const root = 'https://site.invalid/';
-      const get = async (p) => { const f = map.get(p); return f ? f.text() : null; }; get.root = root;
+      const get = async (p) => { const f = map.get(p); return f ? f.text() : null; }; get.root = root; get.dirIndex = true;
       try { finish(top, top + '/', await crawl(start, get, [...map.keys()], say)); } catch (err) { say('Stopped: ' + err.message); }
     });
     d.addEventListener('click', async (e) => {
@@ -98,7 +98,7 @@
       if (x === 'web') {
         let u; try { u = new URL(d.querySelector('.url').value.trim(), location.href); } catch (err) { return say('That isn’t a web address.'); }
         if (u.origin !== location.origin) return say(`Only this server (${location.origin}) can be read from here: the browser forbids reading other sites. Save that site to a folder and use 📁 instead.`);
-        const root = u.href.replace(/[^/]*$/, ''); const start = u.pathname.endsWith('/') ? 'index.html' : u.pathname.split('/').pop();
+        const root = u.href.replace(/[^/]*$/, ''); const start = u.pathname.endsWith('/') ? '' : u.pathname.split('/').pop();
         const get = async (p) => { try { const r = await fetch(root + p, { credentials: 'same-origin' }); if (!r.ok || !/html|text/.test(r.headers.get('content-type') || '')) return null; return await r.text(); } catch (err) { return null; } }; get.root = root;
         try { finish(u.pathname.replace(/\/$/, '').split('/').pop() || u.host, root, await crawl(start, get, null, say)); } catch (err) { say('Stopped: ' + err.message); }
       }
