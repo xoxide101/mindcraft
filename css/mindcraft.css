@@ -562,3 +562,69 @@ html, body { overflow-x: hidden; }
 .mc-undo { display: inline-flex; gap: 2px; margin-right: 4px; }
 .mc-undo .mc-ico { font-size: 17px; }
 .mc-undo .mc-ico:disabled { opacity: .35; cursor: default; }
+
+/* ---- Sort: the Unsorted tray ---- */
+.mc-sortwrap { height: calc(100vh - 262px); min-height: 380px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.mcs2-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--panel-2); font-size: 13px; }
+.mcs2-bar button, .mcs2-body button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 3px 9px; cursor: pointer; font: inherit; font-size: 12.5px; }
+.mcs2-bar button:hover, .mcs2-body button:hover { background: var(--accent-soft); }
+.mcs2-bar button.on, .mcs2-body button.pri { background: var(--accent); color: #fff; border-color: var(--accent); }
+.mcs2-bar label { display: inline-flex; align-items: center; gap: 3px; color: var(--ink2); }
+.mcs2-modes { display: inline-flex; gap: 2px; }
+.mcs2-count { margin-left: auto; color: var(--ink2); font-size: 12px; }
+.mcs2-body { flex: 1; overflow: auto; outline: none; padding: 8px; }
+.mcs2-empty { text-align: center; color: var(--ink2); padding: 40px 20px; }
+.mcs2-empty .big { font-size: 48px; }
+.mcs2-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mcs2-table th { text-align: left; color: var(--ink2); font-weight: 600; padding: 6px; border-bottom: 1px solid var(--line); position: sticky; top: -8px; background: #fff; }
+.mcs2-table td { padding: 6px; border-bottom: 1px solid var(--line2); vertical-align: top; }
+.mcs2-table td.it { width: 34%; }
+.mcs2-table td.it b { cursor: pointer; display: block; }
+.mcs2-table td.it b:hover { color: var(--accent); }
+.mcs2-table td.it small, .mcs2-table .why { color: var(--ink3); font-size: 11.5px; display: block; }
+.mcs2-table td.act { white-space: nowrap; width: 1%; }
+.mcs2-table .dim, .mcs2-table tr.dim td { color: var(--ink3); }
+.mcs2-table .none { color: var(--ink3); font-style: italic; }
+.mcs2-chip { position: relative; display: inline-flex; align-items: center; gap: 3px; margin: 0 4px 4px 0; padding: 3px 8px 5px; border: 1px solid var(--line); border-radius: 14px; background: #fff; cursor: pointer; overflow: hidden; }
+.mcs2-chip:hover { border-color: var(--accent); }
+.mcs2-chip .bar { position: absolute; left: 0; bottom: 0; height: 3px; width: var(--p); background: #8fb3f0; }
+.mcs2-chip.pen { border: 1.5px dashed #c08a1a; background: #fff8e6; }
+.mcs2-chip button { padding: 0 5px !important; border-radius: 10px !important; font-size: 12px !important; line-height: 1.3; }
+.mcs2-chip button[data-ok] { color: #1a7f37; } .mcs2-chip button[data-no] { color: var(--warn); }
+.mcs2-stack { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(220px, 300px); gap: 16px; align-items: start; max-width: 900px; margin: 8px auto; }
+@media (max-width: 700px) { .mcs2-stack { grid-template-columns: 1fr; } }
+.mcs2-stack .pile { position: relative; }
+.mcs2-stack .pile > i { position: absolute; inset: 0; background: #fff; border: 1px solid var(--line); border-radius: 10px; transform: translate(calc(var(--k) * 5px), calc(var(--k) * 5px)) rotate(calc(var(--k) * 0.8deg)); z-index: 0; }
+.mcs2-stack .card { position: relative; z-index: 1; background: #fffdf7; border: 1px solid #e6dcc4; border-radius: 10px; padding: 14px 16px; min-height: 260px; box-shadow: 0 4px 14px rgba(0,0,0,.1); }
+.mcs2-stack .card h3 { margin: 0 0 8px; font-size: 18px; }
+.mcs2-stack .card .txt { color: var(--ink2); font-size: 13.5px; line-height: 1.5; max-height: 46vh; overflow: auto; white-space: pre-wrap; }
+.mcs2-stack .card .num { position: absolute; right: 12px; top: 10px; color: var(--ink3); font-size: 12px; }
+.mcs2-stack .choices { display: flex; flex-direction: column; gap: 6px; }
+.mcs2-stack .go { text-align: left; padding: 8px 10px !important; font-size: 14px !important; }
+.mcs2-stack .go small { display: block; color: var(--ink3); font-size: 11px; margin-top: 2px; }
+.mcs2-stack .go.pen { border: 1.5px dashed #c08a1a; background: #fff8e6; }
+.mcs2-stack kbd, .mcs2-stack .keys kbd { display: inline-block; min-width: 18px; text-align: center; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; font-size: 11px; background: #f6f7f9; margin-right: 4px; }
+.mcs2-stack .keys { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.mcs2-stack .hint { color: var(--ink3); font-size: 12px; }
+.mcs2-review h3, .mcs2-groups h3 { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; font-size: 16px; }
+.mcs2-review h3 button, .mcs2-groups h3 button { margin-left: auto; }
+.mcs2-review p { color: var(--ink2); font-size: 13px; margin: 0 0 8px; }
+.mcs2-review .btns { display: flex; gap: 6px; margin-top: 10px; }
+.mcs2-groups .grp { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.mcs2-groups .hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mcs2-groups .hd input { font: inherit; font-weight: 600; border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; width: 180px; }
+.mcs2-groups .hd span { color: var(--ink3); font-size: 12px; }
+.mcs2-groups ul { margin: 6px 0 0; padding-left: 4px; list-style: none; columns: 2 220px; font-size: 13px; }
+.mcs2-add { border: 1px solid var(--accent); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: #f7faff; }
+.mcs2-add h3 { margin: 0 0 6px; font-size: 14px; }
+.mcs2-add textarea { width: 100%; min-height: 140px; font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; padding: 6px; resize: vertical; }
+.mcs2-add .row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.mcs2-add .grow { flex: 1; }
+/* pencilled-in places, everywhere they show */
+.mc-row.pencil, .mcf-table tr.pencil td, .mcf-tile.pencil { opacity: .62; font-style: italic; }
+.mc-row.pencil { outline: 1px dashed #c08a1a; outline-offset: -2px; border-radius: 4px; }
+.mcf-table tr.pencil td { background: #fffaf0; }
+.mcf-table tr.pencil td.nm { opacity: 1; }
+.mcf-tile.pencil { border: 1px dashed #c08a1a; }
+.pen-act button { border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 0 6px; cursor: pointer; font-size: 12px; font-style: normal; }
+.pen-act button[data-pok] { color: #1a7f37; } .pen-act button[data-pno] { color: var(--warn); }

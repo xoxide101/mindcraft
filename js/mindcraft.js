@@ -171,7 +171,7 @@
       for (const b of (parentId === 'root' ? topOrder() : S.kidsOf(parentId))) {
         const n = note(b.note); if (!n) continue;
         const kids = S.kidsOf(n.id); const open = expanded.has(b.id);
-        const row = document.createElement('div'); row.className = 'mc-row' + (b.id === cur.branch ? ' on' : ''); row.dataset.b = b.id; row.draggable = true; row.setAttribute('role', 'treeitem');
+        const row = document.createElement('div'); row.className = 'mc-row' + (b.id === cur.branch ? ' on' : '') + (b.pencil ? ' pencil' : ''); row.dataset.b = b.id; row.draggable = true; row.setAttribute('role', 'treeitem');
         const places = S.placesOf(n.id).length;
         const trees = places > 1 ? treesOfNote(n.id) : [];
         row.innerHTML = `<span class="tw" title="${kids.length ? (open ? 'Fold' : 'Unfold') : ''}">${kids.length ? (open ? '▾' : '▸') : ''}</span><span class="ic">${iconOf(n, b)}</span><span class="tt"${tag(n, 'color') && tag(n, 'color').value ? ` style="color:${esc(tag(n, 'color').value)}"` : ''}>${b.prefix ? `<span class="pre">${esc(b.prefix)}</span>` : ''}${esc(n.title || 'Untitled')}</span>${rowMarks(n)}${places > 1 ? `<span class="cl" title="This note lives in ${places} places${trees.length > 1 ? ', in ' + trees.length + ' trees (where they touch)' : ''}: ${esc(S.placesOf(n.id).map((x) => S.pathOf(x).map((p) => p.title).join(' › ')).join(' · '))}">${trees.length > 1 ? '⇄' : '⧉'} ${places}</span>` : ''}`;
@@ -232,6 +232,7 @@
       isBush(n) ? ['🌱 Graft all of it into my tree…', () => graft(n, true), 'Every top note of this bush goes into a spot in your tree; the bush keeps its shape'] : null,
       ['⇄ Also put in…', () => pickNote('Also put this note in… (it stays here too)', (to) => { if (S.isInside(to, n.id)) return toast('Not inside itself.'); S.place(n.id, to); toast(`Now also in “${titleOf(to)}”.`); refresh(); }), 'Place the same note in another spot or another tree: one note, several places (edit it once, it changes everywhere)'],
       ['↪ Move to…', () => pickNote('Move this note to…', (to) => { if (S.isInside(to, n.id) || to === n.id) return toast('Not inside itself.'); b.parent = to; b.pos = 99999; S.saveTree(); refresh(); })],
+      window.MCSort && b.parent !== 'root' ? ['📥 Send to Unsorted', () => { MCSort.addToTray(n.id); refresh(); toast(`“${n.title || 'Untitled'}” is in Unsorted too: the Sort view will suggest where it goes.`); }, 'Put it in the Unsorted tray (it stays here too) so the Sort view can suggest a better place'] : null,
       ['🔗 Copy a link to it', () => { navigator.clipboard?.writeText(`[[${n.title}]]`); toast('Copied: paste it in a note, or type [[ in a note to link.'); }],
       null,
       isTree(n) && ['person', 'ai', 'sprout'].includes(tag(n, 'tree').value) ? ['🌱 Grow a new tree from its roots…', () => sproutFrom(n.id), 'A tree for a subject or a different use, growing from this one’s roots'] : null,
@@ -272,13 +273,14 @@
     $('#title').value = n.title || '';
     drawCrumbs(); drawMeta();
     for (const v of document.querySelectorAll('.mc-views button')) v.classList.toggle('on', v.dataset.view === view);
-    const wide = ['tree', 'forest', 'folders', 'graph', 'g3d', 'library'].includes(view);
+    const wide = ['tree', 'forest', 'folders', 'sort', 'graph', 'g3d', 'library'].includes(view);
     document.body.classList.toggle('mc-wide', wide);
     $('#viewPage').hidden = view !== 'page'; $('#viewCards').hidden = view !== 'cards'; $('#viewMap').hidden = !(view === 'tree' || view === 'forest');
-    $('#viewFolders').hidden = view !== 'folders'; $('#viewGraph').hidden = !(view === 'graph' || view === 'g3d'); $('#viewLibrary').hidden = view !== 'library';
+    $('#viewFolders').hidden = view !== 'folders'; $('#viewSort').hidden = view !== 'sort'; $('#viewGraph').hidden = !(view === 'graph' || view === 'g3d'); $('#viewLibrary').hidden = view !== 'library';
     if (window.MCGraph) MCGraph.pause(!(view === 'graph' || view === 'g3d'));
     if (view === 'page') { if (!editor) makeEditor(); editor.setHtml(n.html || ''); dirty = false; drawBelow(); }
     else if (view === 'cards') drawCards();
+    else if (view === 'sort') { if (!MCSort.isMounted()) MCSort.mount($('#viewSort')); MCSort.draw(); }
     else if (view === 'folders') { if (!MCFolders.isMounted()) MCFolders.mount($('#viewFolders')); MCFolders.draw(); }
     else if (view === 'graph' || view === 'g3d') { if (!MCGraph.isMounted()) MCGraph.mount($('#viewGraph')); MCGraph.show(view === 'g3d' ? '3d' : '2d'); }
     else if (view === 'library') { if (!MCLibrary.isMounted()) MCLibrary.mount($('#viewLibrary')); MCLibrary.draw(); }
@@ -637,6 +639,7 @@
     if (what === 'status') drawSaved();
     if (what === 'reload') { ensureForest(); refresh(); toast('Your notes from your account are here.'); }
     if (what === 'error') toast(data, 6000);
+    if ((what === 'undo') && window.MCSort && view === 'sort') MCSort.draw();
     if (what === 'history') { $('#undoBtn').disabled = !S.canUndo(); $('#redoBtn').disabled = !S.canRedo(); }
     if (what === 'undo') {
       if (!cur.branch || !S.branches.get(cur.branch) || !note(cur.note) || note(cur.note).trashed) { const b = cur.note && S.placesOf(cur.note)[0]; const me = myTree(); const mb = b || (me && S.placesOf(me.id)[0]); if (mb) { cur.branch = mb.id; cur.note = mb.note; } }

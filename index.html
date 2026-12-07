@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MindCraft — your notes</title>
-<link rel="stylesheet" href="css/mindcraft.css?v=17">
+<link rel="stylesheet" href="css/mindcraft.css?v=18">
 </head>
 <body>
 <header class="mc-top">
@@ -48,6 +48,7 @@
         <div class="mc-views" role="tablist" aria-label="How to show this note">
           <button data-view="page" role="tab" title="The note as a page you write in">Page</button>
           <button data-view="cards" role="tab" title="The notes inside this one, as cards">Cards</button>
+          <button data-view="sort" role="tab" title="Sort: the 📥 Unsorted tray. The system suggests where each piece belongs and why; you preview, commit, and can always put it back">📥 Sort</button>
           <button data-view="folders" role="tab" title="Folders, like Trilium or a file explorer: folders on the left, what is inside on the right">Folders</button>
           <button data-view="tree" role="tab" title="This note’s tree, grown: roots at the bottom, leaves at the top, links as dashed lines">Tree</button>
           <button data-view="forest" role="tab" title="Every tree and bush side by side: where a note lives in two of them, their branches touch">Forest</button>
@@ -67,6 +68,7 @@
       <div id="viewCards" class="mc-view mc-cards" hidden></div>
       <div id="viewMap" class="mc-view mc-mapwrap" hidden></div>
       <div id="viewFolders" class="mc-view mc-folders" hidden></div>
+      <div id="viewSort" class="mc-view mc-sortwrap" hidden></div>
       <div id="viewGraph" class="mc-view mc-graphwrap" hidden></div>
       <div id="viewLibrary" class="mc-view mc-library" hidden></div>
     </div>
@@ -90,10 +92,11 @@
 <script src="js/mc-style.js?v=6"></script>
 <script src="js/mc-grove.js?v=18"></script>
 <script src="js/mc-peek.js?v=3"></script>
-<script src="js/mc-folders.js?v=1"></script>
+<script src="js/mc-folders.js?v=2"></script>
+<script src="js/mc-sort.js?v=3"></script>
 <script src="js/mc-graph.js?v=2"></script>
 <script src="js/mc-library.js?v=2"></script>
-<script src="js/mc-ribbon.js?v=5"></script>
-<script src="js/mindcraft.js?v=16"></script>
+<script src="js/mc-ribbon.js?v=6"></script>
+<script src="js/mindcraft.js?v=17"></script>
 </body>
 </html>
