@@ -12,7 +12,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const GOLD = Math.PI * (3 - Math.sqrt(5));
   const P = JSON.parse(localStorage.getItem('mindcraft-graph') || '{}');
-  const opt = Object.assign({ layout3: 'trees', sizeBy: 'weight', tree: true, links: true, roots: true, labels: true, spin: true, near: 2 }, P);
+  const opt = Object.assign({ layout3: 'trees', sizeBy: 'weight', tree: true, links: true, roots: true, labels: true, spin: true, near: 2, drag3: 'turn' }, P);
   const saveOpt = () => localStorage.setItem('mindcraft-graph', JSON.stringify(opt));
   let host, cv, ctx, W = 0, H = 0, dpr = 1, mode = '2d', paused = true, raf = 0, tmo = 0, t0 = performance.now();
   let nodes = new Map(), list = [], edges = [], tops = [], rootLinks = [], hubs = [], sig = '';
@@ -230,8 +230,11 @@
       <label class="o3" title="Roots in the ground; where trees share notes their roots meet"><input type="checkbox" data-c="roots"> Roots</label><label title="Names"><input type="checkbox" data-c="labels"> Names</label>
       <label class="o3" title="Turn slowly when you leave it alone"><input type="checkbox" data-c="spin"> Spin</label>
       <input type="search" class="mcg-find" placeholder="Find…" title="Light up the notes that match">
-      <button data-a="near" title="Only the picked note and what is near it (2 steps); Esc for all">◎ Near</button><button data-a="fit" title="Fit it all in (F)">⤢ Fit</button><button data-a="hubs" title="The most connected notes: the major ones">★ Hubs</button></div>
-      <div class="mcg-stage"><canvas></canvas><div class="mcg-card" hidden></div><div class="mcg-hubs" hidden></div><div class="mcg-tip" hidden></div><div class="mcg-legend"></div></div>`;
+      <button data-a="near" title="Only the picked note and what is near it (2 steps); Esc for all">◎ Near</button><button data-a="fit" title="Fit it all in (F)">⤢ Fit</button><button data-a="hubs" title="The most connected notes: the major ones">★ Hubs</button>
+      <span class="mcg-drag o3" role="group" aria-label="What a drag does"><button data-d="turn" title="Dragging turns the forest around (Shift, right or middle button drag: move it)">⟳ Turn</button><button data-d="move" title="Dragging moves the forest on the screen: up, down, sideways">✋ Move</button></span></div>
+      <div class="mcg-stage"><canvas></canvas><div class="mcg-card" hidden></div><div class="mcg-hubs" hidden></div><div class="mcg-tip" hidden></div><div class="mcg-legend"></div>
+      <div class="mcg-nav o3" aria-label="Move around"><button data-nav="up" title="Move the forest up (Page Up)">▲</button><button data-nav="left" title="Move it left (Shift+←)">◀</button><button data-nav="fit" title="Fit it all in (F)">⌂</button><button data-nav="right" title="Move it right (Shift+→)">▶</button><button data-nav="down" title="Move the forest down, the ground lower (Page Down)">▼</button>
+      <button data-nav="tl" title="Turn left (←)">⟲</button><button data-nav="tiltU" title="Look from higher up (↑)">⤒</button><button data-nav="tr" title="Turn right (→)">⟳</button><button data-nav="in" title="Closer (+ or wheel)">＋</button><button data-nav="tiltD" title="Look from lower down (↓)">⤓</button><button data-nav="out" title="Further (− or wheel)">－</button></div></div>`;
     cv = el.querySelector('canvas'); ctx = cv.getContext('2d');
     new ResizeObserver(size).observe(el.querySelector('.mcg-stage'));
     for (const c of el.querySelectorAll('[data-c]')) { c.checked = !!opt[c.dataset.c]; c.addEventListener('change', () => { opt[c.dataset.c] = c.checked; saveOpt(); }); }
@@ -240,7 +243,7 @@
     el.querySelector('.mcg-find').addEventListener('keydown', (e) => { if (e.key === 'Enter' && matches && matches.size) { const n = nodes.get([...matches][0]); pick(n); flyTo(n); } });
     el.querySelector('.mcg-bar').addEventListener('click', (e) => {
       const g = e.target.closest('[data-g]'); if (g) return M().view(g.dataset.g === '3d' ? 'g3d' : 'graph');
-      const l = e.target.closest('[data-l]'); if (l) { opt.layout3 = l.dataset.l; saveOpt(); relayout(); return; }
+      const l = e.target.closest('[data-l]'); if (l) { opt.layout3 = l.dataset.l; saveOpt(); relayout(true); return; }
       const a = e.target.closest('[data-a]'); if (!a) return;
       if (a.dataset.a === 'fit') fit();
       if (a.dataset.a === 'near') { if (nearSet) { nearSet = null; } else { const n = picked || nodes.get(M().cur().note); if (n) nearOf(n); } bar(); fit(); }
@@ -250,26 +253,42 @@
     cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('pointerleave', () => { hover = null; tip(); });
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
-    cv.addEventListener('wheel', (e) => { e.preventDefault(); lastUse = performance.now(); const k = Math.exp(-e.deltaY * 0.0012); if (mode === '2d') { const r = cv.getBoundingClientRect(), mx = e.clientX - r.left - W / 2, my = e.clientY - r.top - H / 2; const wx = flat.x + mx / flat.z, wy = flat.y + my / flat.z; flat.z = Math.max(0.03, Math.min(6, flat.z * k)); flat.x = wx - mx / flat.z; flat.y = wy - my / flat.z; } else { fly = null; cam.dist = Math.max(60, Math.min(20000, cam.dist / k)); } }, { passive: false });
+    cv.addEventListener('wheel', (e) => { e.preventDefault(); lastUse = performance.now(); const k = Math.exp(-e.deltaY * 0.0012); if (mode === '2d') { const r = cv.getBoundingClientRect(), mx = e.clientX - r.left - W / 2, my = e.clientY - r.top - H / 2; const wx = flat.x + mx / flat.z, wy = flat.y + my / flat.z; flat.z = Math.max(0.03, Math.min(6, flat.z * k)); flat.x = wx - mx / flat.z; flat.y = wy - my / flat.z; } else { fly = null; cam.dist = Math.max(60, Math.min(20000, cam.dist / k)); saveCam(); } }, { passive: false });
     cv.addEventListener('dblclick', (e) => { const p = hit(e); if (p) flyTo(p.n); });
     el.addEventListener('keydown', (e) => { if (e.target.closest('input,select')) return; lastUse = performance.now();
       if (e.key === 'f' || e.key === 'F') fit(); else if (e.key === 'Escape') { if (nearSet) { nearSet = null; bar(); fit(); } else card(null); }
-      else if (e.key === 'ArrowLeft') cam.yaw -= 0.08; else if (e.key === 'ArrowRight') cam.yaw += 0.08; else if (e.key === 'ArrowUp') cam.pitch = Math.min(1.45, cam.pitch + 0.06); else if (e.key === 'ArrowDown') cam.pitch = Math.max(-0.2, cam.pitch - 0.06); else return; e.preventDefault(); });
+      else if (e.shiftKey && e.key.startsWith('Arrow')) { fly = null; slide(e.key === 'ArrowLeft' ? 30 : e.key === 'ArrowRight' ? -30 : 0, e.key === 'ArrowUp' ? 30 : e.key === 'ArrowDown' ? -30 : 0); }
+      else if (e.key === 'PageUp' || e.key === 'PageDown') { fly = null; slide(0, e.key === 'PageUp' ? 40 : -40); }
+      else if (e.key === '+' || e.key === '=') cam.dist = Math.max(60, cam.dist * 0.9); else if (e.key === '-') cam.dist = Math.min(20000, cam.dist / 0.9);
+      else if (e.key === 'ArrowLeft') cam.yaw -= 0.08; else if (e.key === 'ArrowRight') cam.yaw += 0.08; else if (e.key === 'ArrowUp') cam.pitch = Math.min(1.45, cam.pitch + 0.06); else if (e.key === 'ArrowDown') cam.pitch = Math.max(-0.2, cam.pitch - 0.06); else return; e.preventDefault(); saveCam(); });
     stage.tabIndex = 0;
     el.querySelector('.mcg-card').addEventListener('click', onCard);
+    el.querySelector('.mcg-drag').addEventListener('click', (e) => { const b = e.target.closest('[data-d]'); if (!b) return; opt.drag3 = b.dataset.d; saveOpt(); bar(); });
+    // the navigator: hold a button and it keeps going
+    let rep = 0; const nav = el.querySelector('.mcg-nav');
+    const act = (k) => { lastUse = performance.now(); fly = null; const st = 14;
+      if (k === 'up') slide(0, st); else if (k === 'down') slide(0, -st); else if (k === 'left') slide(st, 0); else if (k === 'right') slide(-st, 0);   // the forest goes the way the arrow points
+      else if (k === 'tl') cam.yaw -= 0.03; else if (k === 'tr') cam.yaw += 0.03; else if (k === 'tiltU') cam.pitch = Math.min(1.45, cam.pitch + 0.025); else if (k === 'tiltD') cam.pitch = Math.max(-0.2, cam.pitch - 0.025);
+      else if (k === 'in') cam.dist = Math.max(60, cam.dist * 0.96); else if (k === 'out') cam.dist = Math.min(20000, cam.dist / 0.96); };
+    nav.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-nav]'); if (!b) return; e.preventDefault(); const k = b.dataset.nav; if (k === 'fit') { fit(); return; } act(k); clearInterval(rep); rep = setInterval(() => act(k), 40); });
+    const stop = () => { if (rep) { clearInterval(rep); rep = 0; saveCam(); } };
+    addEventListener('pointerup', stop); nav.addEventListener('pointerleave', stop);
     el.querySelector('.mcg-hubs').addEventListener('click', (e) => { const h = e.target.closest('[data-id]'); if (h) { const n = nodes.get(h.dataset.id); pick(n); flyTo(n); card(n); } });
   }
   function size() { const st = host.querySelector('.mcg-stage'); const r = st.getBoundingClientRect(); dpr = window.devicePixelRatio || 1; W = Math.max(50, r.width); H = Math.max(50, r.height); cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px'; }
   function hit(e) { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let best = null, bd = 1e9; for (const p of proj) { const d = Math.hypot(p.sx - x, p.sy - y); if (d <= Math.max(6, p.r + 3) && (!best || (mode === '3d' ? p.d < best.d : d < bd))) { best = p; bd = d; } } return best; }
-  function down(e) { cv.setPointerCapture(e.pointerId); lastUse = performance.now(); const p = hit(e); drag = { x: e.clientX, y: e.clientY, p, moved: false, pan: e.shiftKey || e.button === 2 }; if (p && mode === '2d') { p.n.fx = [p.n.x, p.n.y]; alpha = Math.max(alpha, 0.3); } }
+  function down(e) { if (e.button === 1) e.preventDefault(); cv.setPointerCapture(e.pointerId); lastUse = performance.now(); const p = hit(e); drag = { x: e.clientX, y: e.clientY, p, moved: false, pan: e.shiftKey || e.button === 2 || e.button === 1 || (mode === '3d' && opt.drag3 === 'move') }; if (p && mode === '2d') { p.n.fx = [p.n.x, p.n.y]; alpha = Math.max(alpha, 0.3); } }
   function move(e) {
-    if (!drag) { const p = hit(e); hover = p ? p.n : null; cv.style.cursor = p ? 'pointer' : mode === '3d' ? 'grab' : 'default'; tip(e, p); return; }
+    if (!drag) { const p = hit(e); hover = p ? p.n : null; cv.style.cursor = p ? 'pointer' : mode === '3d' ? (opt.drag3 === 'move' ? 'move' : 'grab') : 'default'; tip(e, p); return; }
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true; drag.x = e.clientX; drag.y = e.clientY; lastUse = performance.now();
     if (mode === '2d') { if (drag.p && !drag.pan) { drag.p.n.fx[0] += dx / flat.z; drag.p.n.fx[1] += dy / flat.z; alpha = Math.max(alpha, 0.25); } else { flat.x -= dx / flat.z; flat.y -= dy / flat.z; } }
-    else if (drag.pan) { fly = null; const k = cam.dist / (Math.min(W, H) * 1.1); cam.tx -= (dx * Math.cos(cam.yaw)) * k; cam.tz += (dx * Math.sin(cam.yaw)) * k; cam.ty += dy * k; }
+    else if (drag.pan) { fly = null; slide(-dx, -dy); }
     else { cam.yaw += dx * 0.006; cam.pitch = Math.max(-0.2, Math.min(1.45, cam.pitch + dy * 0.005)); }
   }
-  function up(e) { if (!drag) return; const d = drag; drag = null; if (d.p && mode === '2d') d.p.n.fx = null; if (!d.moved) { const p = hit(e); if (p) { pick(p.n); card(p.n, e); } else { card(null); } } }
+  // slide the forest on the screen by (dx, dy) pixels: sideways along the ground, up and down in height
+  function slide(dx, dy) { const k = cam.dist / (Math.min(W, H) * 1.1); cam.tx += dx * Math.cos(cam.yaw) * k; cam.tz -= dx * Math.sin(cam.yaw) * k; cam.ty -= dy * k; }
+  let camT = 0; function saveCam() { clearTimeout(camT); camT = setTimeout(() => localStorage.setItem('mindcraft-graph-cam', JSON.stringify({ yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, tx: cam.tx, ty: cam.ty, tz: cam.tz, layout: opt.layout3 })), 300); }
+  function up(e) { if (!drag) return; const d = drag; drag = null; if (mode === '3d' && d.moved) saveCam(); if (d.p && mode === '2d') d.p.n.fx = null; if (!d.moved) { const p = hit(e); if (p) { pick(p.n); card(p.n, e); } else { card(null); } } }
   function tip(e, p) { const t = host.querySelector('.mcg-tip'); if (!p) { t.hidden = true; return; } const n = p.n, r = host.querySelector('.mcg-stage').getBoundingClientRect();
     t.innerHTML = `<b>${esc(n.title)}</b><br><span>${n.kids.length ? n.kids.length + ' inside · ' : ''}${n.deg ? n.deg + ' link' + (n.deg > 1 ? 's' : '') + ' · ' : ''}in ${esc(M().titleOf(n.top))}</span>`; t.hidden = false; t.style.left = Math.min(r.width - 220, e.clientX - r.left + 14) + 'px'; t.style.top = (e.clientY - r.top + 14) + 'px'; }
   function pick(n) { picked = n; if (!n) return; const b = S().placesOf(n.id)[0]; M()._pick = b ? { id: n.id, bid: b.id } : null; dispatchEvent(new CustomEvent('mindcraft-pick')); }
@@ -299,12 +318,19 @@
   function bar() {
     for (const b of host.querySelectorAll('[data-g]')) b.classList.toggle('on', b.dataset.g === mode);
     for (const b of host.querySelectorAll('[data-l]')) b.classList.toggle('on', b.dataset.l === opt.layout3);
+    for (const b of host.querySelectorAll('[data-d]')) b.classList.toggle('on', b.dataset.d === opt.drag3);
     host.classList.toggle('is3d', mode === '3d'); host.querySelector('[data-a=near]').classList.toggle('on', !!nearSet);
     status();
   }
   function status() { const lg = host.querySelector('.mcg-legend'); const lk = edges.filter((e) => e.kind === 'rel' || e.kind === 'text').length;
     lg.innerHTML = `<span>${list.length} notes · ${tops.length} trees &amp; bushes · ${lk} links${matches ? ` · ${matches.size} found` : ''}${nearSet ? ` · near: ${nearSet.size}` : ''}</span><span class="k"><i class="kb"></i>branch</span><span class="k"><i class="kr"></i>connection</span><span class="k"><i class="kt"></i>link in text</span><span class="k"><i class="kc"></i>same note, two places</span>${mode === '3d' && opt.layout3 === 'trees' ? '<span class="k"><i class="ko"></i>roots that meet</span>' : ''}`; }
-  function relayout() { if (trees3()) growTrees(); else { seed(mode === '3d'); alpha = 1; } fit(); if (!trees3()) setTimeout(fit, 1400); bar(); }
+  function relayout(fresh) {
+    if (trees3()) growTrees(); else { seed(mode === '3d'); alpha = 1; }
+    const sc = JSON.parse(localStorage.getItem('mindcraft-graph-cam') || 'null');   // come back to the view you left
+    if (!fresh && mode === '3d' && sc && sc.layout === opt.layout3) { fly = null; for (const k of ['yaw', 'pitch', 'dist', 'tx', 'ty', 'tz']) if (Number.isFinite(sc[k])) cam[k] = sc[k]; }
+    else { fit(); if (!trees3()) setTimeout(fit, 1400); }
+    bar();
+  }
   function show(m) {
     const changed = m !== mode; mode = m; paused = false;
     const s0 = S().notes.size + '/' + S().branches.size; if (!list.length || !sig.startsWith(s0) || changed) build();

@@ -643,3 +643,14 @@ html, body { overflow-x: hidden; }
 .mcs2-score > div { flex: 1 1 150px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; text-align: center; background: #fbfcfe; }
 .mcs2-score b { display: block; font-size: 28px; color: var(--accent); }
 .mcs2-score span { color: var(--ink2); font-size: 12px; }
+/* 3D: what a drag does, and the navigator in the corner */
+.mcg-drag { display: inline-flex; gap: 2px; }
+.mcg-nav { position: absolute; right: 10px; bottom: 34px; display: none; grid-template-columns: repeat(3, 30px); gap: 3px; padding: 6px; border-radius: 10px; background: rgba(10,16,30,.55); backdrop-filter: blur(3px); }
+.mc-graphwrap.is3d .mcg-nav { display: grid !important; }
+.mcg-nav button { width: 30px; height: 28px; border: 1px solid rgba(255,255,255,.18); border-radius: 6px; background: rgba(255,255,255,.08); color: #e8eefc; cursor: pointer; font-size: 13px; padding: 0; user-select: none; touch-action: none; }
+.mcg-nav button:hover { background: rgba(255,255,255,.22); }
+.mcg-nav button:active { background: rgba(255,207,90,.45); }
+.mcg-nav [data-nav="up"] { grid-column: 2; }
+.mcg-nav [data-nav="left"] { grid-column: 1; }
+.mcg-nav [data-nav="down"] { grid-column: 2; }
+.mcg-nav [data-nav="tl"] { grid-column: 1; margin-top: 6px; } .mcg-nav [data-nav="tiltU"], .mcg-nav [data-nav="tr"] { margin-top: 6px; }
