@@ -28,11 +28,12 @@
   const TAGS = new Set(['jobBranch', 'jobPart', 'jobCard', 'jobRef', 'jobSug', 'stage', 'jobTitle', 'jobId', 'payFrom', 'payTo', 'payPer', 'jobType', 'workType', 'travelHow', 'hybridDays',
     'postingUrl', 'dateFound', 'dateApplied', 'appliedHow', 'account', 'nextStep', 'followUp', 'rating', 'closedWhy', 'closedDate', 'startDate', 'postingCopy', 'interview', 'ivDate', 'ivKind', 'ivWho', 'ivHow', 'jobAutoTitle',
     'gigKind', 'gigStatus', 'gigPlatform', 'gigPay', 'gigRate', 'gigNeeds', 'gigStart', 'gigLog', 'lgDate', 'lgHours', 'lgEarned', 'lgCosts', 'lgMiles', 'lgNote',
-    'namePrefix', 'nameFirst', 'nameMiddle', 'nameLast', 'nameSuffix', 'nickname', 'role', 'dept', 'birthday', 'phone', 'email', 'website', 'adrLabel', 'adrStreet', 'adrExtended', 'adrPobox', 'adrCity', 'adrRegion', 'adrPostcode', 'adrCountry', 'hours', 'industry', 'jobGroup', 'lookFor']);
+    'namePrefix', 'nameFirst', 'nameMiddle', 'nameLast', 'nameSuffix', 'nickname', 'role', 'dept', 'birthday', 'phone', 'email', 'website', 'adrLabel', 'adrStreet', 'adrExtended', 'adrPobox', 'adrCity', 'adrRegion', 'adrPostcode', 'adrCountry', 'hours', 'industry', 'jobGroup', 'lookFor', 'resumeMap', 'resumeFrom', 'rsKind', 'rsFirm', 'rsRole', 'rsFrom', 'rsTo', 'rsPlace', 'rsYear']);
 
   // ---------------------------------------------------------------- the branch
   const PARTS = [
     ['history', '📜', 'Job History', 'Every job you have held, oldest to newest, with the details a résumé is built from'],
+    ['resume', '🧾', 'Résumé', 'Your résumés as maps: each one brought in keeps its own copy, its parts laid out to build the next version from'],
     ['opportunities', '🌱', 'Opportunities', 'Jobs you found or saved: not applied yet'],
     ['pursuing', '🎯', 'Pursuing prospects', 'Jobs you applied to and are working on: interviews, follow-ups'],
     ['passed', '⛔', 'Passed', 'Closed without a job: you passed, they passed, no reply, posting pulled'],
@@ -56,7 +57,7 @@
     PARTS.forEach(([key, icon, title, about], i) => {
       if (part(key)) return;
       const n = s.newNote({ title, tags: [{ name: 'jobPart', value: key }, { name: 'mcIcon', value: icon }], html: `<p>${esc(about)}.</p>` });
-      s.place(n.id, jb.id, key === 'gigs' ? 35 : i * 10);   // gigs came later: it goes before Cards
+      s.place(n.id, jb.id, { history: 0, resume: 5, opportunities: 10, pursuing: 20, passed: 30, gigs: 35, cards: 40 }[key] ?? i * 10);
     });
     const cards = part('cards');
     CARDS.forEach(([key, icon, title], i) => { if (part(key)) return; const n = s.newNote({ title, tags: [{ name: 'jobPart', value: key }, { name: 'mcIcon', value: icon }] }); s.place(n.id, cards.id, i * 10); });
@@ -309,6 +310,7 @@
     const key = tv(n, 'jobPart');
     const kids = S().kidsOf(n.id).map((b) => S().notes.get(b.note)).filter((x) => x && !x.trashed);
     if (key === 'gigs') return drawGigs(n, el, kids);
+    if (key === 'resume') return drawResumes(n, el, kids);
     if (['people', 'companies', 'sources'].includes(key)) return drawSheetList(n, el, key);
     if (!['opportunities', 'pursuing', 'passed', 'history'].includes(key)) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
@@ -516,6 +518,8 @@
     const act = a.dataset.a;
     if (act === 'new') return newOpportunity();
     if (act === 'newgig') return newGig();
+    if (act === 'resumein') return resumeDialog();
+    if (act === 'resumemap') { M().open(a.dataset.id); return M().view('tree'); }
     if (act === 'newfrom') { const job = newOpportunity(); if (!job) return; const k = tv(n, 'jobRef'); if (k === 'source') { setRels(job, 'source', [n.id]); const c = rels(n, 'company')[0]; if (c) setRels(job, 'company', [c]); } if (k === 'company') setRels(job, 'company', [n.id]); autoTitle(job); save(job); regroup(job); return moved(job); }
     if (act === 'vcard') return saveVcf([n], n.title || 'contact');
     if (act === 'vcards') { const want = { people: 'person', companies: 'company', sources: 'source' }[tv(n, 'jobPart')]; return saveVcf(live().filter((x) => tv(x, 'jobRef') === want || (want === 'company' && tv(x, 'jobRef') === 'location')), n.title || 'contacts'); }
@@ -576,6 +580,166 @@
   }
 
   // ---------------------------------------------------------------- the paste box and the close box
+  // ---------------------------------------------------------------- résumés as maps
+  // A résumé brought in becomes a tree: its sections, each job (firm, title, dates, place as tags) with its duties and
+  // accomplishments as leaves, education, skills, the tables of tools as single items. The page of the top note keeps the
+  // text exactly as it came in. Layouts differ, so what it cannot place stays as a plain leaf where it was: nothing is lost.
+  const MON = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?\\s+';
+  const DR = new RegExp(`((?:${MON})?(?:19|20)\\d\\d)\\s*(?:-|–|—|to)\\s*((?:${MON})?(?:19|20)\\d\\d|present|current|now)`, 'i');
+  const HEAD = /^(candidate summary|summary|professional summary|overview|profile|objective|career objective|education|key competencies.*|competencies|core competencies|skills.*|technical skills|technology|technologies|tools|professional experience|experience|work experience|work history|employment.*|additional experience|other experience|certifications?|licenses?|references|awards|projects|volunteer.*|interests)\s*:?$/i;
+  const LABEL = /^(primary duties|duties|responsibilities|key accomplishments?|accomplishments|achievements|highlights)\s*:?$/i;
+  const ROLEWORD = /\b(manager|director|engineer|administrator|supervisor|lead|ceo|cto|cio|officer|analyst|developer|technician|specialist|consultant|architect|coordinator|president|partner|owner|assistant|representative|agent|instructor|tester)\b/i;
+  const SECICON = (h) => /summary|profile|overview|objective/i.test(h) ? '📝' : /educat/i.test(h) ? '🎓' : /experience|employment|history/i.test(h) ? '💼' : /competenc|skill/i.test(h) ? '🧩' : /technolog|tools/i.test(h) ? '🛠' : /certif|licen/i.test(h) ? '📜' : '📂';
+  const clip = (t, n = 90) => { t = t.replace(/\s+/g, ' ').trim(); if (t.length <= n) return t; const c = t.slice(0, n); return c.slice(0, Math.max(c.lastIndexOf(' '), 40)) + '…'; };
+  const isBullet = (l) => /^\s*([.•·▪■●◦*–-]|o)\s+\S/.test(l) && !/^\s*-\s*\d/.test(l);
+  const unBullet = (l) => l.replace(/^\s*([.•·▪■●◦*–-]|o)\s+/, '').trim();
+
+  function parseResume(text) {
+    const node = (title, icon, extra = {}) => ({ title: clip(title), icon, html: title.length > 90 ? `<p>${esc(title.trim())}</p>` : '', tags: [], kids: [], ...extra });
+    const lines = text.replace(/\r/g, '').replace(/\u00a0/g, ' ').split('\n').map((l) => l.replace(/\s+$/, ''));
+    const root = { kids: [] };
+    const contact = node('Contact', '👤'), opening = node('Opening notes', '🎯');
+    let sec = null, job = null, group = null, sub = null, tableCols = null, pendingCo = [], lastHead = '';
+    const add = (n) => { (group || job || sub || sec || opening).kids.push(n); return n; };
+    const startSec = (h) => { sec = node(h.replace(/:$/, ''), SECICON(h)); root.kids.push(sec); job = group = sub = null; tableCols = null; pendingCo = []; lastHead = h.toLowerCase(); };
+    const flushTable = () => {   // a table's columns, each cell split into its items; a cell that runs on over lines is joined
+      if (!tableCols) return; const items = [];
+      for (const col of tableCols) { let curI = '';
+        for (let ci = 0; ci < col.length; ci++) { const cell = col[ci];
+          if (cell === '\u0000') { if (curI) items.push(curI); curI = ''; continue; }   // an empty row: items end there
+          const dot = isBullet(cell), f = (dot ? unBullet(cell) : cell).replace(/\s*\($/, '');   // Word’s own bullet starts a new item; a stray “(” at the end goes
+          const open = (curI.match(/\(/g) || []).length > (curI.match(/\)/g) || []).length;
+          const closesSoon = col.slice(ci, ci + 3).some((x) => x !== '\u0000' && (x.match(/\)/g) || []).length > (x.match(/\(/g) || []).length);   // the open “(” really is closed a line or two on
+          const runsOn = (open && (!dot || closesSoon)) || (!dot && (/^[a-z)&]/.test(f) || /[\/,&-]$/.test(curI) || /\b(including|and|or|of|for|with|to|the|in)$/i.test(curI)));
+          if (curI && runsOn) curI += ' ' + f; else { if (curI) items.push(curI.replace(/\($/, '').trim()); curI = f; } }
+        if (curI) items.push(curI); }
+      for (const it of items) add(node(it, '•')); tableCols = null;
+    };
+    const roleFirst = (a, b) => (ROLEWORD.test(b || '') && !ROLEWORD.test(a || '')) ? [b, a] : [a, b];
+    const newJob = (firmTitle, roleTitle, from, to, place) => {
+      if (!sec) startSec('Experience');
+      const [role, firm] = roleFirst(roleTitle || '', firmTitle || '');
+      job = node(`${role || 'Job'}${firm ? ' — ' + firm : ''} (${from}–${to})`, '💼', { tags: [{ name: 'rsKind', value: 'job' }, { name: 'rsFirm', value: firm }, { name: 'rsRole', value: role }, { name: 'rsFrom', value: from }, { name: 'rsTo', value: to }, ...(place ? [{ name: 'rsPlace', value: place }] : [])] });
+      sec.kids.push(job); group = null; sub = null;
+    };
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i], l = raw.trim();
+      if (!l) { if (tableCols && !(lines[i + 1] || '').trim().startsWith('|')) flushTable(); continue; }
+      if (/^-{5,}$/.test(l)) continue;
+      if (l.startsWith('|')) {   // a table row: cells side by side
+        const cells = l.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+        tableCols = tableCols || cells.map(() => []); if (cells.every((c) => !c)) { tableCols.forEach((col) => col.push('\u0000')); continue; }
+        cells.forEach((c, k) => { if (c) (tableCols[k] = tableCols[k] || []).push(c); }); continue;
+      }
+      flushTable();
+      if (HEAD.test(l) && l.length < 50) { startSec(l); continue; }
+      // before any section: a name and a contact line, or opening notes
+      if (!sec) {
+        if (!root.kids.includes(contact) && /^[A-Z][\w.'-]+(\s+[A-Z][\w.'-]*){1,3}$/.test(l) && !contact.kids.length) { contact.title = l; contact.tags.push({ name: 'rsKind', value: 'name' }); root.kids.push(contact); continue; }
+        if (/\|/.test(l) && /@|\d{3}[\s.-]\d{3}/.test(l)) { if (!root.kids.includes(contact)) root.kids.push(contact); for (const part of l.split('|').map((x) => x.trim()).filter(Boolean)) contact.kids.push(node(part, /@/.test(part) ? '✉' : /\d{3}/.test(part) ? '📞' : '📍')); continue; }
+        if (!root.kids.includes(opening)) root.kids.push(opening);
+        if (/^\s*o\s+/.test(raw) && opening.kids.length) { const last = opening.kids[opening.kids.length - 1]; last.kids.push(node(unBullet(raw), '◦')); continue; }
+        opening.kids.push(node(isBullet(raw) ? unBullet(raw) : l, '•')); continue;
+      }
+      const inExp = /experience|employment|history/.test(lastHead), inEdu = /educat/.test(lastHead);
+      const dr = l.match(DR);
+      if (inExp && l.includes('|') && dr) {   // “Title | Company | 2007 to 2017”
+        const parts = l.split('|').map((x) => x.trim()).filter((x) => x && !DR.test(x));
+        newJob(parts[1] || '', parts[0] || '', dr[1], dr[2], parts[2] || ''); continue;
+      }
+      if (inExp && dr && !isBullet(raw)) {   // “Company <tab> dates”, then the title (and place) on the next line
+        const head = l.replace(DR, '').replace(/\t+/g, ' ').trim();
+        if (pendingCo.length) { newJob(pendingCo.map((c) => c.split('\t')[0].trim()).join(' / '), head, dr[1], dr[2], pendingCo.map((c) => (c.split('\t')[1] || '').trim()).filter(Boolean).join(' / ')); pendingCo = []; continue; }
+        const next = (lines[i + 1] || '').trim(); const [nt, np] = next.split('\t').map((x) => (x || '').trim());
+        if (next && !isBullet(lines[i + 1]) && !LABEL.test(next) && !DR.test(next) && next.length < 90) { newJob(head, nt, dr[1], dr[2], np || ''); i++; }
+        else newJob(head, '', dr[1], dr[2], '');
+        continue;
+      }
+      if (inExp && !job && !isBullet(raw) && /\t/.test(raw) && !LABEL.test(l)) { pendingCo.push(l); continue; }
+      if (inExp && !isBullet(raw) && /\t/.test(raw) && !LABEL.test(l) && !DR.test(l)) {   // “Firm <tab> place” lines stacked right above “Title <tab> dates”
+        let k = i + 1; while (k < lines.length && k < i + 4 && lines[k].trim() && !DR.test(lines[k]) && /\t/.test(lines[k]) && !isBullet(lines[k])) k++;
+        if (k < lines.length && lines[k].trim() && DR.test(lines[k]) && !isBullet(lines[k])) { pendingCo.push(l); job = null; continue; }
+      }
+      if (LABEL.test(l)) { if (!job) { add(node(l, '📌')); continue; } group = node(l.replace(/:$/, ''), /accompl|achiev|highlight/i.test(l) ? '🏆' : '🔧'); job.kids.push(group); continue; }
+      if (inEdu && /(19|20)\d\d\s*$/.test(l)) {   // a degree with its year; the school on the next line joins it
+        const yr = l.match(/((?:19|20)\d\d)\s*$/)[1]; const deg = l.replace(/\t+/g, ' ').trim();
+        const ed = node(deg, '🎓', { tags: [{ name: 'rsKind', value: 'education' }, { name: 'rsYear', value: yr }] }); sec.kids.push(ed);
+        const next = (lines[i + 1] || '').trim(); if (next && !/(19|20)\d\d\s*$/.test(next) && !HEAD.test(next)) { ed.kids.push(node(next.replace(/\t+/g, ' · '), '🏫')); i++; }
+        continue;
+      }
+      if (!isBullet(raw) && l.length < 40 && !/[.:]$/.test(l) && !job && !/\t/.test(raw) && /skill|abilit|competenc/.test(lastHead)) { sub = node(l, '🧩'); sec.kids.push(sub); continue; }
+      if (/^[A-Z][\w &/]{2,30}:\s+\S/.test(l) && !job) { add(node(l, '▸')); continue; }   // “Location: Castle Rock”
+      if (job && !group && !isBullet(raw) && !job.about) { job.about = l; job.html = `<p>${esc(l)}</p>`; continue; }   // the line about the firm
+      add(node(isBullet(raw) ? unBullet(raw) : l.replace(/\t+/g, ' · '), isBullet(raw) ? '•' : '▫'));
+    }
+    flushTable();
+    return root.kids.filter((k) => k.kids.length || k.tags.length);
+  }
+
+  function buildMap(name, from, text, html) {
+    if (!ensure()) return null;
+    const parts = parseResume(text);
+    const top = S().newNote({ title: name, tags: [{ name: 'resumeMap', value: today() }, { name: 'resumeFrom', value: from }, { name: 'mcIcon', value: '🗺' }], html: `<p><i>Brought in ${esc(stamp())} from ${esc(from)}. This page keeps the résumé as it came in; the map holds its parts.</i></p>` + (html || `<pre>${esc(text)}</pre>`) });
+    S().place(top.id, part('resume').id, -Date.now() / 1000);
+    let count = 0;
+    const put = (nd, parent, pos) => { const x = S().newNote({ title: nd.title, tags: [...nd.tags, { name: 'mcIcon', value: nd.icon }], html: nd.html || '' }); S().place(x.id, parent, pos); count++; nd.kids.forEach((k, i) => put(k, x.id, i * 10)); };
+    parts.forEach((nd, i) => put(nd, top.id, i * 10));
+    S().saveTree(); M().drawTree();
+    return { top, count, jobs: parts.reduce((a, p) => a + p.kids.filter((k) => k.tags.some((t) => t.name === 'rsKind' && t.value === 'job')).length, 0) };
+  }
+
+  // a .docx is a zip; its words are in word/document.xml: paragraphs (bullets marked), tables as | cell | rows
+  async function docxText(file) {
+    const z = MCZip.read(await file.arrayBuffer()); const e = z.get('word/document.xml'); if (!e) throw new Error('not a Word .docx');
+    const xml = new DOMParser().parseFromString(await MCZip.text(e), 'application/xml');
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const ptext = (p) => { let t = ''; p.querySelectorAll('*').forEach((r) => { if (r.namespaceURI !== W) return; if (r.localName === 't') t += r.textContent; else if (r.localName === 'tab') t += '\t'; else if (r.localName === 'br' || r.localName === 'cr' || (r.localName === 'p' && t)) t += '\n'; /* a text box’s own paragraphs sit inside this one */ }); return (p.getElementsByTagNameNS(W, 'numPr').length ? '• ' : '') + t; };
+    const out = []; const body = xml.getElementsByTagNameNS(W, 'body')[0];
+    for (const el of body.children) {
+      if (el.localName === 'p') out.push(ptext(el));
+      else if (el.localName === 'tbl') { for (const tr of el.getElementsByTagNameNS(W, 'tr')) for (const tc of tr.getElementsByTagNameNS(W, 'tc')) for (const p of tc.getElementsByTagNameNS(W, 'p')) { const t = ptext(p).trim(); if (t) out.push('|' + t + '|'); } out.push(''); }
+    }
+    return out.join('\n');
+  }
+
+  function resumeDialog() {
+    const back = $('#dialog'), d = back.firstElementChild;
+    d.innerHTML = `<header>📥 Bring in a résumé</header><div class="body jc-paste">
+      <p class="jc-hint">Pick a Word file (.docx) or a text file, or open the résumé in Word and paste it here (Ctrl+A, Ctrl+C there; Ctrl+V here). An old .doc: paste it, or save it as .docx in Word first. It becomes a map in 🧾 Résumé; the page keeps it exactly as it came.</p>
+      <label class="jc-f" title="What to call this map"><span>Name</span><input id="rsName" value="Original résumé"></label>
+      <label class="jc-f" title="A Word .docx or a .txt file"><span>File</span><input type="file" id="rsFile" accept=".docx,.txt,.md,text/plain"></label>
+      <div id="rsBox" class="jc-box" contenteditable="true" aria-label="Or paste the résumé here"></div></div><footer></footer>`;
+    const foot = d.querySelector('footer'); let fileText = '', fileName = '';
+    const btn = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'mc-btn ' + cls; b.textContent = label; b.onclick = fn; foot.append(b); };
+    $('#rsFile').onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return; fileName = f.name;
+      if (/\.doc$/i.test(f.name)) { M().toast('An old .doc can’t be read in a browser: open it in Word and paste it, or save it as .docx.', 7000); e.target.value = ''; return; }
+      try { fileText = /\.docx$/i.test(f.name) ? await docxText(f) : await f.text(); $('#rsBox').innerText = fileText; if ($('#rsName').value === 'Original résumé') $('#rsName').value = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '); }
+      catch (err) { M().toast('Could not read that file: ' + err.message, 6000); }
+    };
+    btn('Cancel', '', () => { back.hidden = true; });
+    btn('Make the map', 'mc-primary', () => {
+      const box = $('#rsBox');
+      // tables pasted from Word: each cell's lines become | item | rows, so they come in as single items
+      for (const tb of [...box.querySelectorAll('table')]) { const pre = document.createElement('pre'); pre.textContent = [...tb.querySelectorAll('td,th')].flatMap((c) => c.innerText.split('\n').map((x) => x.trim()).filter(Boolean).map((x) => `|${x}|`)).join('\n') + '\n'; tb.replaceWith(pre); }
+      for (const li of [...box.querySelectorAll('li')]) li.prepend('• ');
+      const text = fileText && box.innerText.trim() === fileText.trim() ? fileText : box.innerText;
+      if (!text.trim()) return M().toast('Nothing to read yet.');
+      const r = buildMap($('#rsName').value.trim() || 'Résumé', fileName || 'pasted text', text, fileText ? '' : (M().editor && M().editor() && M().editor().tools.cleanHtml(box.innerHTML)));
+      back.hidden = true; if (!r) return;
+      M().toast(`Map made: ${r.count} parts, ${r.jobs} job${r.jobs === 1 ? '' : 's'}. Fix anything by hand: it is all plain notes.`, 6000);
+      M().open(r.top.id); M().view('tree');
+    });
+    back.hidden = false;
+  }
+  function drawResumes(n, el, kids) {
+    el.hidden = false;
+    const maps = kids.filter((x) => has(x, 'resumeMap'));
+    const jobsIn = (m) => { let c = 0; const walk = (id) => { for (const b of S().kidsOf(id)) { const x = S().notes.get(b.note); if (!x) continue; if (tv(x, 'rsKind') === 'job') c++; walk(x.id); } }; walk(m.id); return c; };
+    el.innerHTML = `<div class="jc jc-list"><div class="jc-row"><button class="mc-btn mc-primary" data-a="resumein" title="A résumé from a Word file or pasted text becomes a map: sections, jobs, duties, skills">📥 Bring in a résumé…</button><span class="jc-hint">${maps.length} résumé${maps.length === 1 ? '' : 's'} here</span></div>
+      ${maps.length ? `<table class="jc-tab"><thead><tr><th>Résumé</th><th title="Where it came from">From</th><th title="When it was brought in">Brought in</th><th title="Jobs found in it">Jobs</th><th></th></tr></thead><tbody>${maps.map((m) => `<tr><td><a data-open="${m.id}">${esc(m.title)}</a></td><td>${esc(tv(m, 'resumeFrom'))}</td><td>${esc(tv(m, 'resumeMap'))}</td><td>${jobsIn(m)}</td><td><button class="jc-b" data-a="resumemap" data-id="${m.id}" title="See it as a mind map (Tree view)">🌳 Map</button></td></tr>`).join('')}</tbody></table>` : ''}</div>`;
+  }
+
   function pasteDialog(n) {
     const back = $('#dialog'), d = back.firstElementChild;
     d.innerHTML = `<header>📋 Paste the posting</header><div class="body jc-paste">
@@ -639,5 +803,5 @@
     document.addEventListener('mousedown', (e) => { if (dd && !e.target.closest('.jc-dd') && !e.target.closest('[data-rel]')) hideMatches(); });
   }
 
-  window.MCJob = { ensure, open, newOpportunity, newGig, draw, mount, readPosting, isJobTag: (k) => TAGS.has(k), shows: (n) => !!(n && (['opportunity', 'gig'].includes(tv(n, 'jobCard')) || ['person', 'company', 'location', 'source'].includes(tv(n, 'jobRef')) || ['opportunities', 'pursuing', 'passed', 'history', 'gigs', 'people', 'companies', 'sources'].includes(tv(n, 'jobPart')) || has(n, 'jobGroup'))) };
+  window.MCJob = { ensure, open, newOpportunity, newGig, draw, mount, readPosting, parseResume, docxText, bringInResume: resumeDialog, isJobTag: (k) => TAGS.has(k), shows: (n) => !!(n && (['opportunity', 'gig'].includes(tv(n, 'jobCard')) || ['person', 'company', 'location', 'source'].includes(tv(n, 'jobRef')) || ['opportunities', 'pursuing', 'passed', 'history', 'gigs', 'people', 'companies', 'sources', 'resume'].includes(tv(n, 'jobPart')) || has(n, 'jobGroup'))) };
 })();
