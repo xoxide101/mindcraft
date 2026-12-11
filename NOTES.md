@@ -19,3 +19,4 @@ MindCraft is a notes app in the Craft family: a forest of trees and bushes (Tril
 - Job History timeline (lanes for jobs that overlap) and the job-detail card.
 - Weekly work-search log; frozen résumé versions.
 - A "branch kit": new specialty branches from a description instead of new code.
+- **Thought flow** ([THOUGHT-FLOW.md](THOUGHT-FLOW.md)): how an idea grows into a product, in three tracks (container, thought, breath), with Rest as a state any work can be in and Listen looping back to new ideas. Design only, not built.
